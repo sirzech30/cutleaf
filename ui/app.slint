@@ -1,0 +1,2033 @@
+import { CheckBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+
+export struct PageThumbItem {
+    id: int,
+    page-number: int,
+    source-name: string,
+    selected: bool,
+    has-edits: bool,
+    thumb: image,
+}
+
+export struct TocItem {
+    title: string,
+    page-index: int,
+    indent: length,
+}
+
+export struct RedactionBoxItem {
+    id: int,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+}
+
+export struct SignatureBoxItem {
+    id: int,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    img: image,
+}
+
+export struct SearchHighlightItem {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+}
+
+export struct ScrollPageItem {
+    id: int,
+    page-number: int,
+    source-name: string,
+    width: length,
+    height: length,
+    img: image,
+    redactions: [RedactionBoxItem],
+    signatures: [SignatureBoxItem],
+    highlights: [SearchHighlightItem],
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> label: "";
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> ghost: false;
+    in property <bool> primary: false;
+    in property <bool> active: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    in property <bool> dark-mode: false;
+    callback clicked();
+
+    height: 34px;
+    min-width: 34px;
+    border-radius: 8px;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: (primary || active) ? (dark-mode ? #f4f4f5 : #18181b) : (dark-mode ? #fb923c : #c2410c);
+    background: !enabled ? (ghost ? transparent : (dark-mode ? #1e1e24 : #efefec))
+              : primary ? (ta.has-hover ? (dark-mode ? #f97316 : #9a3412) : (dark-mode ? #ea580c : #c2410c))
+              : active ? (dark-mode ? #f4f4f5 : #18181b)
+              : danger ? (ta.has-hover ? (dark-mode ? #451a1d : #fee2e2) : (dark-mode ? #2a1215 : #fef2f2))
+              : ghost ? (ta.has-hover ? (dark-mode ? #27272e : #e7e5de) : transparent)
+              : (ta.has-hover ? (dark-mode ? #2c2c34 : #e7e5de) : (dark-mode ? #232329 : #f0eee8));
+    opacity: enabled ? 1.0 : 0.38;
+
+    animate background { duration: 120ms; easing: ease-out; }
+
+    property <color> fg: primary ? (dark-mode ? #18181b : #ffffff)
+                       : active ? (dark-mode ? #18181b : #ffffff)
+                       : danger ? (dark-mode ? #f87171 : #b91c1c)
+                       : (dark-mode ? #f4f4f5 : #18181b);
+
+    HorizontalLayout {
+        padding-left: label == "" ? 9px : 12px;
+        padding-right: label == "" ? 9px : 12px;
+        spacing: 6px;
+        alignment: center;
+
+        if has-icon: Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            colorize: root.fg;
+            y: (parent.height - self.height) / 2;
+        }
+
+        if label != "": Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: (primary || active) ? 600 : 500;
+            vertical-alignment: center;
+            color: root.fg;
+        }
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return || ev.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component CutleafWindow inherits Window {
+    title: "Cutleaf";
+    preferred-width: 1240px;
+    preferred-height: 820px;
+    min-width: 780px;
+    min-height: 540px;
+
+    // Theme & workspace state
+    in-out property <bool> dark-mode: false;
+    init => { Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light; }
+    changed dark-mode => { Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light; }
+    in-out property <int> page-count: 0;
+    in-out property <int> selected-count: 0;
+    in-out property <int> view-mode: 0; // 0 = Read, 1 = Organize
+    in-out property <int> active-index: 0;
+    in-out property <string> page-jump-text: "1";
+    in-out property <int> zoom-percent: 100;
+    in-out property <bool> sidebar-open: true;
+    in-out property <int> sidebar-tab: 0; // 0 = Pages, 1 = Contents
+    in-out property <int> reader-tool: 0; // 0 = Read, 1 = Redact, 2 = Sign
+    in-out property <bool> can-undo: false;
+    in-out property <bool> can-redo: false;
+    in-out property <bool> compress-export: true;
+    in-out property <bool> export-menu-open: false;
+    in-out property <bool> settings-modal-open: false;
+    in-out property <bool> drag-over: false;
+
+    // Search state
+    in-out property <bool> search-open: false;
+    in-out property <string> search-query: "";
+    in-out property <string> search-status: "";
+
+    // Text selection state (Read mode)
+    in-out property <int> text-sel-page-idx: -1;
+    in-out property <bool> text-selecting-now: false;
+    in-out property <float> text-sel-start-x: 0;
+    in-out property <float> text-sel-start-y: 0;
+    in-out property <float> text-sel-cur-x: 0;
+    in-out property <float> text-sel-cur-y: 0;
+
+    // Banners
+    in-out property <string> status-banner: "";
+    in-out property <string> error-banner: "";
+
+    // Continuous scroll stage
+    in property <[ScrollPageItem]> scroll-pages: [];
+    in-out property <length> stage-content-width: 768px;
+    in-out property <length> stage-content-height: 1000px;
+    in-out property <length> stage-viewport-y: 0px;
+    in-out property <length> stage-visible-width: 780px;
+
+    // Sidebar models & scroll
+    in property <[PageThumbItem]> page-thumbs: [];
+    in property <[TocItem]> toc-items: [];
+    in-out property <length> sidebar-viewport-y: 0px;
+    in-out property <length> sidebar-visible-height: 600px;
+
+    // Inspector & signature pad state
+    in-out property <int> active-redaction-count: 0;
+    in-out property <int> active-sig-id: -1;
+    in-out property <int> active-sig-x-pct: 60;
+    in-out property <int> active-sig-y-pct: 80;
+    in-out property <int> active-sig-w-pct: 30;
+    in-out property <string> typed-sig-text: "";
+    in-out property <image> sig-pad-image;
+    in-out property <bool> sig-pad-has-stroke: false;
+
+    // Password modal
+    in-out property <bool> password-modal-open: false;
+    in-out property <string> password-file-name: "";
+    in-out property <string> password-input: "";
+    in-out property <string> password-error: "";
+
+    // Split modal
+    in-out property <bool> split-modal-open: false;
+    in-out property <int> split-mode-index: 0;
+    in-out property <string> split-every-n: "2";
+    in-out property <string> split-ranges: "1-2, 3-4";
+    in-out property <string> split-prefix: "cutleaf_part";
+    in-out property <string> split-output-dir: "";
+    in-out property <string> split-error: "";
+
+    // Callbacks
+    callback open-pdfs();
+    callback clear-workspace();
+    callback undo-clicked();
+    callback redo-clicked();
+    callback toggle-theme();
+    callback select-all();
+    callback clear-selection();
+    callback select-page(int);
+    callback jump-to-page-text(string);
+    callback prev-page();
+    callback next-page();
+    callback stage-scrolled(length, length);
+    callback zoom-in();
+    callback zoom-out();
+    callback set-zoom-percent(int);
+    callback fit-width();
+    callback rotate-current-left();
+    callback rotate-current-right();
+    callback set-reader-tool(int);
+    callback add-redaction(int, float, float, float, float);
+    callback undo-redaction();
+    callback clear-redactions();
+    callback sig-pad-stroke(float, float, float, float);
+    callback sig-pad-clear();
+    callback sig-pad-place();
+    callback place-typed-signature(string);
+    callback upload-signature-image();
+    callback select-signature(int, int);
+    callback commit-signature-transform(int, int, float, float, float, float);
+    callback remove-signature(int);
+    callback toggle-select-page(int);
+    callback move-page-left(int);
+    callback move-page-right(int);
+    callback rotate-page-left(int);
+    callback rotate-page-right(int);
+    callback rotate-selected();
+    callback delete-selected();
+    callback open-page-in-reader(int);
+    callback export-all();
+    callback export-selected();
+    callback submit-password(string);
+    callback cancel-password();
+    callback pick-split-dir();
+    callback run-split();
+    callback run-search(string);
+    callback search-next();
+    callback search-prev();
+    callback select-text-rect(int, float, float, float, float);
+    callback copy-selected-text();
+    callback poll-bg-events();
+
+    // Tonal studio palette
+    property <color> bg-desk: dark-mode ? #0c0c0e : #e9e7e0;
+    property <color> bg-surface: dark-mode ? #141418 : #f4f3ee;
+    property <color> bg-elevated: dark-mode ? #1b1b20 : #ffffff;
+    property <color> bg-subtle: dark-mode ? #24242b : #eceae2;
+    property <color> border-subtle: dark-mode ? #2b2b33 : #dfddd4;
+    property <color> border-strong: dark-mode ? #63636e : #78716c;
+    property <color> ink-primary: dark-mode ? #f4f4f5 : #18181b;
+    property <color> ink-secondary: dark-mode ? #a1a1aa : #52525b;
+    property <color> accent: dark-mode ? #ea580c : #c2410c;
+
+    // Draft redaction drag state
+    property <bool> redacting-now: false;
+    property <int> redacting-page-idx: -1;
+    property <float> draft-start-x: 0;
+    property <float> draft-start-y: 0;
+    property <float> draft-cur-x: 0;
+    property <float> draft-cur-y: 0;
+
+    // Signature pad drag state
+    property <bool> pad-drawing: false;
+    property <float> pad-last-x: 0;
+    property <float> pad-last-y: 0;
+
+    background: bg-desk;
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(ev) => {
+            if (ev.text == Key.Escape) {
+                root.export-menu-open = false;
+                root.search-open = false;
+                root.settings-modal-open = false;
+                if (root.password-modal-open) { root.cancel-password(); }
+                root.split-modal-open = false;
+                return accept;
+            }
+            if (ev.modifiers.control) {
+                if (ev.text == "o" || ev.text == "O") {
+                    root.open-pdfs();
+                    return accept;
+                }
+                if ((ev.text == "s" || ev.text == "S") && root.page-count > 0) {
+                    root.export-all();
+                    return accept;
+                }
+                if ((ev.text == "w" || ev.text == "W") && root.page-count > 0) {
+                    root.clear-workspace();
+                    return accept;
+                }
+                if ((ev.text == "z" || ev.text == "Z") && ev.modifiers.shift) {
+                    root.redo-clicked();
+                    return accept;
+                }
+                if (ev.text == "z" || ev.text == "Z") {
+                    root.undo-clicked();
+                    return accept;
+                }
+                if (ev.text == "y" || ev.text == "Y") {
+                    root.redo-clicked();
+                    return accept;
+                }
+                if ((ev.text == "f" || ev.text == "F") && root.page-count > 0) {
+                    root.view-mode = 0;
+                    root.search-open = true;
+                    return accept;
+                }
+                if ((ev.text == "c" || ev.text == "C") && root.page-count > 0 && root.text-sel-page-idx >= 0) {
+                    root.copy-selected-text();
+                    return accept;
+                }
+                if ((ev.text == "=" || ev.text == "+") && root.page-count > 0) {
+                    root.zoom-in();
+                    return accept;
+                }
+                if (ev.text == "-" && root.page-count > 0) {
+                    root.zoom-out();
+                    return accept;
+                }
+            }
+            if (root.page-count > 0 && root.view-mode == 0 && !root.search-open && !root.password-modal-open && !root.split-modal-open && !root.settings-modal-open) {
+                if (ev.text == Key.PageUp) {
+                    root.prev-page();
+                    return accept;
+                }
+                if (ev.text == Key.PageDown) {
+                    root.next-page();
+                    return accept;
+                }
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            // Unified Studio Topbar (52px, borderless tonal separation)
+            Rectangle {
+                height: 52px;
+                background: bg-elevated;
+
+                // Bottom hairline
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: 100%;
+                    background: border-subtle;
+                }
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    // Left: Brand + Page pill + Segmented Mode Switcher
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+
+                        Rectangle {
+                            width: 30px;
+                            height: 30px;
+                            border-radius: 8px;
+                            background: accent;
+                            y: (parent.height - self.height) / 2;
+                            Image {
+                                source: @image-url("icons/file-pdf.svg");
+                                width: 16px;
+                                height: 16px;
+                                colorize: dark-mode ? #18181b : #ffffff;
+                            }
+                        }
+
+                        Text {
+                            text: "Cutleaf";
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: ink-primary;
+                            vertical-alignment: center;
+                        }
+
+                        if page-count > 0: Rectangle {
+                            height: 24px;
+                            border-radius: 12px;
+                            background: bg-subtle;
+                            y: (parent.height - self.height) / 2;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                Text {
+                                    text: page-count + " pages";
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    color: ink-secondary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        if page-count > 0: Rectangle {
+                            height: 36px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 10px;
+                            background: bg-subtle;
+                            HorizontalLayout {
+                                padding: 3px;
+                                spacing: 2px;
+                                ActionButton {
+                                    label: "Read";
+                                    icon: @image-url("icons/eye.svg");
+                                    has-icon: true;
+                                    height: 30px;
+                                    active: view-mode == 0;
+                                    ghost: view-mode != 0;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.view-mode = 0; }
+                                }
+                                ActionButton {
+                                    label: "Organize";
+                                    icon: @image-url("icons/sidebar.svg");
+                                    has-icon: true;
+                                    height: 30px;
+                                    active: view-mode == 1;
+                                    ghost: view-mode != 1;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.view-mode = 1; }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right: Clean Document Actions
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+
+                        ActionButton {
+                            label: "Open";
+                            icon: @image-url("icons/folder-open.svg");
+                            has-icon: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.open-pdfs(); }
+                        }
+
+                        ActionButton {
+                            icon: @image-url("icons/undo.svg");
+                            has-icon: true;
+                            ghost: true;
+                            enabled: root.can-undo;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.undo-clicked(); }
+                        }
+                        ActionButton {
+                            icon: @image-url("icons/redo.svg");
+                            has-icon: true;
+                            ghost: true;
+                            enabled: root.can-redo;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.redo-clicked(); }
+                        }
+
+                        if view-mode == 1 && page-count > 0: ActionButton {
+                            label: "All";
+                            ghost: true;
+                            enabled: root.selected-count < root.page-count;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.select-all(); }
+                        }
+                        if view-mode == 1 && page-count > 0: ActionButton {
+                            label: "None";
+                            ghost: true;
+                            enabled: root.selected-count > 0;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.clear-selection(); }
+                        }
+                        if view-mode == 1 && page-count > 0: ActionButton {
+                            icon: @image-url("icons/rotate-right.svg");
+                            has-icon: true;
+                            enabled: root.selected-count > 0;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.rotate-selected(); }
+                        }
+                        if view-mode == 1 && page-count > 0: ActionButton {
+                            icon: @image-url("icons/trash.svg");
+                            has-icon: true;
+                            danger: true;
+                            enabled: root.selected-count > 0;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.delete-selected(); }
+                        }
+
+                        if page-count > 0: ActionButton {
+                            label: "Split";
+                            icon: @image-url("icons/scissors.svg");
+                            has-icon: true;
+                            ghost: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.split-error = "";
+                                root.split-modal-open = true;
+                            }
+                        }
+                        if page-count > 0: ActionButton {
+                            label: "Export";
+                            icon: @image-url("icons/download.svg");
+                            has-icon: true;
+                            primary: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.export-menu-open = !root.export-menu-open; }
+                        }
+                        if page-count > 0: ActionButton {
+                            icon: @image-url("icons/close.svg");
+                            has-icon: true;
+                            ghost: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.clear-workspace(); }
+                        }
+
+                        ActionButton {
+                            icon: dark-mode ? @image-url("icons/sun.svg") : @image-url("icons/moon.svg");
+                            has-icon: true;
+                            ghost: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.toggle-theme(); }
+                        }
+                        ActionButton {
+                            icon: @image-url("icons/settings.svg");
+                            has-icon: true;
+                            ghost: true;
+                            active: root.settings-modal-open;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.settings-modal-open = !root.settings-modal-open; }
+                        }
+                    }
+                }
+            }
+
+            // Error banner
+            if error-banner != "": Rectangle {
+                height: 38px;
+                background: dark-mode ? #2a1215 : #fef2f2;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    alignment: space-between;
+                    Text {
+                        text: root.error-banner;
+                        color: dark-mode ? #f87171 : #b91c1c;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    ActionButton {
+                        icon: @image-url("icons/close.svg");
+                        has-icon: true;
+                        ghost: true;
+                        dark-mode: root.dark-mode;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.error-banner = ""; }
+                    }
+                }
+            }
+
+            // Status banner
+            if status-banner != "": Rectangle {
+                height: 38px;
+                background: bg-subtle;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    alignment: space-between;
+                    Text {
+                        text: root.status-banner;
+                        color: ink-primary;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                    ActionButton {
+                        icon: @image-url("icons/close.svg");
+                        has-icon: true;
+                        ghost: true;
+                        dark-mode: root.dark-mode;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.status-banner = ""; }
+                    }
+                }
+            }
+
+            // Modern Welcome State
+            if page-count == 0: Rectangle {
+                vertical-stretch: 1;
+                background: bg-desk;
+
+                Rectangle {
+                    width: 500px;
+                    height: 320px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    background: root.drag-over ? bg-subtle : bg-elevated;
+                    border-radius: 16px;
+                    border-width: root.drag-over ? 2px : 0px;
+                    border-color: accent;
+
+                    VerticalLayout {
+                        padding: 34px;
+                        spacing: 14px;
+                        alignment: center;
+
+                        Rectangle {
+                            width: 60px;
+                            height: 60px;
+                            border-radius: 16px;
+                            background: bg-subtle;
+                            x: (parent.width - self.width) / 2;
+
+                            Image {
+                                source: @image-url("icons/file-pdf.svg");
+                                width: 28px;
+                                height: 28px;
+                                colorize: accent;
+                            }
+                        }
+
+                        Text {
+                            text: root.drag-over ? "Release to open PDFs" : "Drop or open a PDF to begin";
+                            font-size: 20px;
+                            font-weight: 700;
+                            color: ink-primary;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: "Merge, split, redact, sign, and compress PDFs 100% offline. Nothing leaves your device.";
+                            font-size: 13px;
+                            color: ink-secondary;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: 8px;
+                            ActionButton {
+                                label: "Open PDFs";
+                                icon: @image-url("icons/folder-open.svg");
+                                has-icon: true;
+                                primary: true;
+                                height: 44px;
+                                dark-mode: root.dark-mode;
+                                clicked => { root.open-pdfs(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Reader View
+            if page-count > 0 && view-mode == 0: VerticalLayout {
+                vertical-stretch: 1;
+
+                // Slim Reader Control Bar (42px)
+                Rectangle {
+                    height: 42px;
+                    background: bg-surface;
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: 100%;
+                        background: border-subtle;
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        alignment: space-between;
+
+                        // Sidebar + Page Jump
+                        HorizontalLayout {
+                            spacing: 4px;
+                            ActionButton {
+                                icon: @image-url("icons/sidebar.svg");
+                                has-icon: true;
+                                ghost: true;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.sidebar-open = !root.sidebar-open; }
+                            }
+                            ActionButton {
+                                icon: @image-url("icons/chevron-left.svg");
+                                has-icon: true;
+                                ghost: true;
+                                enabled: active-index > 0;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.prev-page(); }
+                            }
+                            LineEdit {
+                                width: 46px;
+                                height: 28px;
+                                y: (parent.height - self.height) / 2;
+                                text <=> root.page-jump-text;
+                                horizontal-alignment: center;
+                                accepted => { root.jump-to-page-text(root.page-jump-text); }
+                            }
+                            Text {
+                                text: "of " + page-count;
+                                font-size: 12px;
+                                font-weight: 500;
+                                color: ink-secondary;
+                                vertical-alignment: center;
+                            }
+                            ActionButton {
+                                icon: @image-url("icons/chevron-right.svg");
+                                has-icon: true;
+                                ghost: true;
+                                enabled: active-index + 1 < page-count;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.next-page(); }
+                            }
+                        }
+
+                        // Zoom + Fit Width + Rotate + Search
+                        HorizontalLayout {
+                            spacing: 4px;
+                            ActionButton {
+                                icon: @image-url("icons/zoom-out.svg");
+                                has-icon: true;
+                                ghost: true;
+                                enabled: zoom-percent > 50;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.zoom-out(); }
+                            }
+                            Text {
+                                text: zoom-percent + "%";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: ink-secondary;
+                                vertical-alignment: center;
+                                min-width: 42px;
+                                horizontal-alignment: center;
+                            }
+                            ActionButton {
+                                icon: @image-url("icons/zoom-in.svg");
+                                has-icon: true;
+                                ghost: true;
+                                enabled: zoom-percent < 250;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.zoom-in(); }
+                            }
+                            ActionButton {
+                                label: "Fit";
+                                ghost: true;
+                                height: 30px;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.fit-width(); }
+                            }
+                            ActionButton {
+                                icon: @image-url("icons/rotate-left.svg");
+                                has-icon: true;
+                                ghost: true;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.rotate-current-left(); }
+                            }
+                            ActionButton {
+                                icon: @image-url("icons/rotate-right.svg");
+                                has-icon: true;
+                                ghost: true;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.rotate-current-right(); }
+                            }
+                            ActionButton {
+                                label: "Find";
+                                icon: @image-url("icons/search.svg");
+                                has-icon: true;
+                                ghost: !root.search-open;
+                                active: root.search-open;
+                                height: 30px;
+                                dark-mode: root.dark-mode;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.search-open = !root.search-open; }
+                            }
+                        }
+
+                        // Tool segmented pill
+                        Rectangle {
+                            height: 32px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 9px;
+                            background: bg-subtle;
+                            HorizontalLayout {
+                                padding: 3px;
+                                spacing: 2px;
+                                ActionButton {
+                                    label: "Read";
+                                    icon: @image-url("icons/eye.svg");
+                                    has-icon: true;
+                                    height: 26px;
+                                    active: reader-tool == 0;
+                                    ghost: reader-tool != 0;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.set-reader-tool(0); }
+                                }
+                                ActionButton {
+                                    label: "Redact";
+                                    icon: @image-url("icons/redact.svg");
+                                    has-icon: true;
+                                    height: 26px;
+                                    active: reader-tool == 1;
+                                    ghost: reader-tool != 1;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.set-reader-tool(1); }
+                                }
+                                ActionButton {
+                                    label: "Sign";
+                                    icon: @image-url("icons/pen.svg");
+                                    has-icon: true;
+                                    height: 26px;
+                                    active: reader-tool == 2;
+                                    ghost: reader-tool != 2;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.set-reader-tool(2); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Search Bar (Ctrl+F)
+                if root.search-open: Rectangle {
+                    height: 46px;
+                    background: bg-elevated;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: 100%;
+                        background: border-subtle;
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        LineEdit {
+                            width: 260px;
+                            text <=> root.search-query;
+                            placeholder-text: "Find text in PDF...";
+                            init => { self.focus(); }
+                            accepted => { root.run-search(root.search-query); }
+                        }
+                        ActionButton {
+                            label: "Search";
+                            icon: @image-url("icons/search.svg");
+                            has-icon: true;
+                            primary: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.run-search(root.search-query); }
+                        }
+                        ActionButton {
+                            icon: @image-url("icons/chevron-left.svg");
+                            has-icon: true;
+                            ghost: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.search-prev(); }
+                        }
+                        ActionButton {
+                            icon: @image-url("icons/chevron-right.svg");
+                            has-icon: true;
+                            ghost: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.search-next(); }
+                        }
+                        Text {
+                            text: root.search-status;
+                            font-size: 12px;
+                            color: ink-secondary;
+                            vertical-alignment: center;
+                        }
+                        ActionButton {
+                            icon: @image-url("icons/close.svg");
+                            has-icon: true;
+                            ghost: true;
+                            dark-mode: root.dark-mode;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.search-open = false;
+                                root.search-status = "";
+                            }
+                        }
+                    }
+                }
+
+                // Reader Body: Sidebar + Continuous Scroll Stage + Inspector
+                HorizontalLayout {
+                    vertical-stretch: 1;
+
+                    // Left Sidebar (Pages | Contents)
+                    if sidebar-open: Rectangle {
+                        width: 212px;
+                        background: bg-surface;
+
+                        Rectangle {
+                            x: parent.width - 1px;
+                            width: 1px;
+                            height: 100%;
+                            background: border-subtle;
+                        }
+
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 10px;
+
+                            Rectangle {
+                                height: 34px;
+                                border-radius: 9px;
+                                background: bg-subtle;
+                                HorizontalLayout {
+                                    padding: 3px;
+                                    spacing: 2px;
+                                    ActionButton {
+                                        label: "Pages";
+                                        height: 28px;
+                                        active: root.sidebar-tab == 0;
+                                        ghost: root.sidebar-tab != 0;
+                                        dark-mode: root.dark-mode;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.sidebar-tab = 0; }
+                                    }
+                                    ActionButton {
+                                        label: "Contents";
+                                        height: 28px;
+                                        active: root.sidebar-tab == 1;
+                                        ghost: root.sidebar-tab != 1;
+                                        dark-mode: root.dark-mode;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.sidebar-tab = 1; }
+                                    }
+                                }
+                            }
+
+                            if root.sidebar-tab == 0: ScrollView {
+                                vertical-stretch: 1;
+                                content-y <=> root.sidebar-viewport-y;
+                                scrolled => { root.sidebar-visible-height = self.visible-height; }
+                                init => { root.sidebar-visible-height = self.visible-height; }
+                                VerticalLayout {
+                                    spacing: 8px;
+                                    for item[idx] in root.page-thumbs: Rectangle {
+                                        height: 172px;
+                                        border-radius: 9px;
+                                        background: idx == root.active-index ? bg-elevated : transparent;
+                                        border-width: idx == root.active-index ? 2px : 0px;
+                                        border-color: accent;
+
+                                        VerticalLayout {
+                                            padding: 6px;
+                                            spacing: 4px;
+                                            Image {
+                                                source: item.thumb;
+                                                image-fit: contain;
+                                                height: 138px;
+                                            }
+                                            Text {
+                                                text: "Page " + item.page-number;
+                                                font-size: 11px;
+                                                font-weight: idx == root.active-index ? 600 : 400;
+                                                color: idx == root.active-index ? ink-primary : ink-secondary;
+                                                horizontal-alignment: center;
+                                            }
+                                        }
+                                        TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.select-page(idx); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.sidebar-tab == 1: ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    alignment: start;
+                                    if root.toc-items.length == 0: Text {
+                                        text: "No Table of Contents in this PDF.";
+                                        font-size: 12px;
+                                        color: ink-secondary;
+                                        wrap: word-wrap;
+                                    }
+                                    for toc in root.toc-items: Rectangle {
+                                        height: 32px;
+                                        border-radius: 7px;
+                                        background: toc-ta.has-hover ? bg-subtle : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 8px + toc.indent;
+                                            padding-right: 8px;
+                                            Text {
+                                                text: toc.title;
+                                                font-size: 12px;
+                                                color: ink-primary;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        toc-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.select-page(toc.page-index); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Continuous Vertical Scroll Stage
+                    stage-scroll := ScrollView {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        content-width: Math.max(self.width, root.stage-content-width);
+                        content-height: Math.max(self.height, root.stage-content-height);
+                        content-y <=> root.stage-viewport-y;
+
+                        init => { root.stage-visible-width = self.visible-width; }
+                        scrolled => {
+                            root.stage-visible-width = self.visible-width;
+                            root.stage-scrolled(self.content-y, self.visible-height);
+                        }
+
+                        Rectangle {
+                            width: parent.content-width;
+                            height: parent.content-height;
+                            background: bg-desk;
+
+                            VerticalLayout {
+                                padding-top: 24px;
+                                padding-bottom: 36px;
+                                spacing: 24px;
+                                alignment: start;
+
+                                for page-item[pidx] in root.scroll-pages: VerticalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+
+                                    Rectangle {
+                                        width: page-item.width;
+                                        height: page-item.height;
+                                        x: (parent.width - self.width) / 2;
+                                        background: #ffffff;
+                                        drop-shadow-blur: 14px;
+                                        drop-shadow-offset-y: 4px;
+                                        drop-shadow-color: #00000022;
+
+                                        Image {
+                                            width: 100%;
+                                            height: 100%;
+                                            source: page-item.img;
+                                            image-fit: fill;
+                                        }
+
+                                        // Search highlights
+                                        for h in page-item.highlights: Rectangle {
+                                            x: h.x * parent.width;
+                                            y: h.y * parent.height;
+                                            width: h.width * parent.width;
+                                            height: h.height * parent.height;
+                                            background: #f59e0b55;
+                                            border-width: 1px;
+                                            border-color: #d97706;
+                                        }
+
+                                        // Text selection layer (Read mode)
+                                        if root.reader-tool == 0: TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            mouse-cursor: text;
+                                            pointer-event(ev) => {
+                                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                                    root.text-selecting-now = true;
+                                                    root.text-sel-page-idx = pidx;
+                                                    root.text-sel-start-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                    root.text-sel-start-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                                    root.text-sel-cur-x = root.text-sel-start-x;
+                                                    root.text-sel-cur-y = root.text-sel-start-y;
+                                                } else if (ev.kind == PointerEventKind.move && root.text-selecting-now && root.text-sel-page-idx == pidx) {
+                                                    root.text-sel-cur-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                    root.text-sel-cur-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                                } else if (ev.kind == PointerEventKind.up && root.text-selecting-now && root.text-sel-page-idx == pidx) {
+                                                    root.text-selecting-now = false;
+                                                    let sx = Math.min(root.text-sel-start-x, root.text-sel-cur-x);
+                                                    let sy = Math.min(root.text-sel-start-y, root.text-sel-cur-y);
+                                                    let sw = Math.abs(root.text-sel-cur-x - root.text-sel-start-x);
+                                                    let sh = Math.abs(root.text-sel-cur-y - root.text-sel-start-y);
+                                                    if (sw > 0.005 || sh > 0.005) {
+                                                        root.select-text-rect(pidx, sx, sy, Math.max(sw, 0.01), Math.max(sh, 0.01));
+                                                    } else {
+                                                        root.text-sel-page-idx = -1;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if root.text-sel-page-idx == pidx: Rectangle {
+                                            x: Math.min(root.text-sel-start-x, root.text-sel-cur-x) * parent.width;
+                                            y: Math.min(root.text-sel-start-y, root.text-sel-cur-y) * parent.height;
+                                            width: Math.abs(root.text-sel-cur-x - root.text-sel-start-x) * parent.width;
+                                            height: Math.abs(root.text-sel-cur-y - root.text-sel-start-y) * parent.height;
+                                            background: #3b82f638;
+                                            border-width: 1px;
+                                            border-color: #2563eb;
+                                        }
+
+                                        // Redact draw layer
+                                        if root.reader-tool == 1: TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            mouse-cursor: crosshair;
+                                            pointer-event(ev) => {
+                                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                                    root.redacting-now = true;
+                                                    root.redacting-page-idx = pidx;
+                                                    root.draft-start-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                    root.draft-start-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                                    root.draft-cur-x = root.draft-start-x;
+                                                    root.draft-cur-y = root.draft-start-y;
+                                                } else if (ev.kind == PointerEventKind.move && root.redacting-now && root.redacting-page-idx == pidx) {
+                                                    root.draft-cur-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                                    root.draft-cur-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                                } else if (ev.kind == PointerEventKind.up && root.redacting-now && root.redacting-page-idx == pidx) {
+                                                    root.redacting-now = false;
+                                                    root.redacting-page-idx = -1;
+                                                    let rx = Math.min(root.draft-start-x, root.draft-cur-x);
+                                                    let ry = Math.min(root.draft-start-y, root.draft-cur-y);
+                                                    let rw = Math.abs(root.draft-cur-x - root.draft-start-x);
+                                                    let rh = Math.abs(root.draft-cur-y - root.draft-start-y);
+                                                    if (rw > 0.01 && rh > 0.01) {
+                                                        root.add-redaction(pidx, rx, ry, rw, rh);
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Committed redactions
+                                        for r in page-item.redactions: Rectangle {
+                                            x: r.x * parent.width;
+                                            y: r.y * parent.height;
+                                            width: r.width * parent.width;
+                                            height: r.height * parent.height;
+                                            background: #000000;
+                                        }
+
+                                        // Draft redaction box
+                                        if root.redacting-now && root.redacting-page-idx == pidx: Rectangle {
+                                            x: Math.min(root.draft-start-x, root.draft-cur-x) * parent.width;
+                                            y: Math.min(root.draft-start-y, root.draft-cur-y) * parent.height;
+                                            width: Math.abs(root.draft-cur-x - root.draft-start-x) * parent.width;
+                                            height: Math.abs(root.draft-cur-y - root.draft-start-y) * parent.height;
+                                            background: #00000059;
+                                            border-width: 2px;
+                                            border-color: accent;
+                                        }
+
+                                        // Placed signatures (draggable & resizable)
+                                        for sig in page-item.signatures: sig-box := Rectangle {
+                                            property <bool> is-sel: sig.id == root.active-sig-id && root.reader-tool == 2;
+                                            property <bool> moving: false;
+                                            property <bool> resizing: false;
+                                            property <float> preview-x: sig.x;
+                                            property <float> preview-y: sig.y;
+                                            property <float> preview-w: sig.width;
+                                            property <float> preview-h: sig.height;
+                                            property <float> orig-x: sig.x;
+                                            property <float> orig-y: sig.y;
+                                            property <float> orig-w: sig.width;
+                                            property <float> orig-h: sig.height;
+
+                                            x: (moving || resizing ? preview-x : sig.x) * parent.width;
+                                            y: (moving || resizing ? preview-y : sig.y) * parent.height;
+                                            width: (moving || resizing ? preview-w : sig.width) * parent.width;
+                                            height: (moving || resizing ? preview-h : sig.height) * parent.height;
+                                            border-width: is-sel ? 2px : 0px;
+                                            border-color: accent;
+                                            background: is-sel ? #c2410c12 : transparent;
+
+                                            Image {
+                                                width: 100%;
+                                                height: 100%;
+                                                source: sig.img;
+                                                image-fit: contain;
+                                            }
+
+                                            TouchArea {
+                                                width: 100%;
+                                                height: 100%;
+                                                mouse-cursor: sig-box.moving ? grabbing : grab;
+                                                pointer-event(ev) => {
+                                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                                        root.active-sig-id = sig.id;
+                                                        root.reader-tool = 2;
+                                                        root.active-sig-x-pct = Math.round(sig.x * 100);
+                                                        root.active-sig-y-pct = Math.round(sig.y * 100);
+                                                        root.active-sig-w-pct = Math.round(sig.width * 100);
+                                                        sig-box.moving = true;
+                                                        sig-box.orig-x = sig.x;
+                                                        sig-box.orig-y = sig.y;
+                                                        sig-box.orig-w = sig.width;
+                                                        sig-box.orig-h = sig.height;
+                                                        sig-box.preview-x = sig.x;
+                                                        sig-box.preview-y = sig.y;
+                                                        sig-box.preview-w = sig.width;
+                                                        sig-box.preview-h = sig.height;
+                                                    } else if (ev.kind == PointerEventKind.move && sig-box.moving) {
+                                                        let dx = (self.mouse-x - self.pressed-x) / page-item.width;
+                                                        let dy = (self.mouse-y - self.pressed-y) / page-item.height;
+                                                        sig-box.preview-x = Math.clamp(sig-box.preview-x + dx, 0.0, 1.0 - sig-box.orig-w);
+                                                        sig-box.preview-y = Math.clamp(sig-box.preview-y + dy, 0.0, 1.0 - sig-box.orig-h);
+                                                        root.active-sig-x-pct = Math.round(sig-box.preview-x * 100);
+                                                        root.active-sig-y-pct = Math.round(sig-box.preview-y * 100);
+                                                    } else if (ev.kind == PointerEventKind.up && sig-box.moving) {
+                                                        sig-box.moving = false;
+                                                        root.commit-signature-transform(
+                                                            pidx,
+                                                            sig.id,
+                                                            sig-box.preview-x,
+                                                            sig-box.preview-y,
+                                                            sig.width,
+                                                            sig.height
+                                                        );
+                                                    }
+                                                }
+                                            }
+
+                                            if is-sel: Rectangle {
+                                                width: 14px;
+                                                height: 14px;
+                                                x: sig-box.width - 7px;
+                                                y: sig-box.height - 7px;
+                                                border-radius: 7px;
+                                                background: accent;
+                                                border-width: 2px;
+                                                border-color: #ffffff;
+
+                                                TouchArea {
+                                                    mouse-cursor: nwse-resize;
+                                                    pointer-event(ev) => {
+                                                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                                            sig-box.resizing = true;
+                                                            sig-box.orig-x = sig.x;
+                                                            sig-box.orig-y = sig.y;
+                                                            sig-box.orig-w = sig.width;
+                                                            sig-box.orig-h = sig.height;
+                                                            sig-box.preview-x = sig.x;
+                                                            sig-box.preview-y = sig.y;
+                                                            sig-box.preview-w = sig.width;
+                                                            sig-box.preview-h = sig.height;
+                                                        } else if (ev.kind == PointerEventKind.move && sig-box.resizing) {
+                                                            let dx = (self.mouse-x - self.pressed-x) / page-item.width;
+                                                            let ratio = sig-box.orig-h / Math.max(sig-box.orig-w, 0.01);
+                                                            let max-w = Math.min(0.9, Math.min(1.0 - sig-box.orig-x, (1.0 - sig-box.orig-y) / Math.max(ratio, 0.01)));
+                                                            let nw = Math.clamp(sig-box.preview-w + dx, 0.05, max-w);
+                                                            let nh = Math.clamp(nw * ratio, 0.03, 1.0 - sig-box.orig-y);
+                                                            sig-box.preview-w = nw;
+                                                            sig-box.preview-h = nh;
+                                                            root.active-sig-w-pct = Math.round(nw * 100);
+                                                        } else if (ev.kind == PointerEventKind.up && sig-box.resizing) {
+                                                            sig-box.resizing = false;
+                                                            root.commit-signature-transform(
+                                                                pidx,
+                                                                sig.id,
+                                                                sig.x,
+                                                                sig.y,
+                                                                sig-box.preview-w,
+                                                                sig-box.preview-h
+                                                            );
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "Page " + page-item.page-number + " (" + page-item.source-name + ")";
+                                        font-size: 12px;
+                                        color: ink-secondary;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right Inspector (Redact / Sign)
+                    if root.reader-tool != 0: Rectangle {
+                        width: 312px;
+                        background: bg-elevated;
+
+                        Rectangle {
+                            x: 0px;
+                            width: 1px;
+                            height: 100%;
+                            background: border-subtle;
+                        }
+
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            alignment: start;
+
+                            if root.reader-tool == 1: VerticalLayout {
+                                spacing: 10px;
+                                Text {
+                                    text: "Redact Page";
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                    color: ink-primary;
+                                }
+                                Text {
+                                    text: "Drag on any page to draw black redaction boxes. Redacted pages are flattened on export so text cannot be copied.";
+                                    font-size: 12px;
+                                    color: ink-secondary;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton {
+                                        label: "Undo Box";
+                                        icon: @image-url("icons/undo.svg");
+                                        has-icon: true;
+                                        enabled: root.active-redaction-count > 0;
+                                        dark-mode: root.dark-mode;
+                                        clicked => { root.undo-redaction(); }
+                                    }
+                                    ActionButton {
+                                        label: "Clear (" + root.active-redaction-count + ")";
+                                        icon: @image-url("icons/trash.svg");
+                                        has-icon: true;
+                                        danger: true;
+                                        enabled: root.active-redaction-count > 0;
+                                        dark-mode: root.dark-mode;
+                                        clicked => { root.clear-redactions(); }
+                                    }
+                                }
+                            }
+
+                            if root.reader-tool == 2: VerticalLayout {
+                                spacing: 10px;
+                                Text {
+                                    text: "Sign Page";
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                    color: ink-primary;
+                                }
+                                Text {
+                                    text: "Draw, type, or upload a signature, then drag it freely on the page.";
+                                    font-size: 12px;
+                                    color: ink-secondary;
+                                    wrap: word-wrap;
+                                }
+
+                                Rectangle {
+                                    height: 94px;
+                                    border-radius: 10px;
+                                    border-width: 1px;
+                                    border-color: border-subtle;
+                                    background: #ffffff;
+                                    clip: true;
+
+                                    Image {
+                                        width: 100%;
+                                        height: 100%;
+                                        source: root.sig-pad-image;
+                                        image-fit: fill;
+                                    }
+
+                                    TouchArea {
+                                        width: 100%;
+                                        height: 100%;
+                                        mouse-cursor: crosshair;
+                                        pointer-event(ev) => {
+                                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                                root.pad-drawing = true;
+                                                root.pad-last-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0) * 320.0;
+                                                root.pad-last-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0) * 100.0;
+                                                root.sig-pad-stroke(root.pad-last-x, root.pad-last-y, root.pad-last-x, root.pad-last-y);
+                                            } else if (ev.kind == PointerEventKind.move && root.pad-drawing) {
+                                                let nx = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0) * 320.0;
+                                                let ny = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0) * 100.0;
+                                                root.sig-pad-stroke(root.pad-last-x, root.pad-last-y, nx, ny);
+                                                root.pad-last-x = nx;
+                                                root.pad-last-y = ny;
+                                            } else if (ev.kind == PointerEventKind.up && root.pad-drawing) {
+                                                root.pad-drawing = false;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton {
+                                        label: "Clear";
+                                        dark-mode: root.dark-mode;
+                                        clicked => { root.sig-pad-clear(); }
+                                    }
+                                    ActionButton {
+                                        label: "Place Drawn";
+                                        icon: @image-url("icons/pen.svg");
+                                        has-icon: true;
+                                        primary: true;
+                                        enabled: root.sig-pad-has-stroke;
+                                        dark-mode: root.dark-mode;
+                                        clicked => { root.sig-pad-place(); }
+                                    }
+                                }
+
+                                LineEdit {
+                                    text <=> root.typed-sig-text;
+                                    placeholder-text: "Or type your name";
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    ActionButton {
+                                        label: "Place Typed";
+                                        enabled: root.typed-sig-text != "";
+                                        dark-mode: root.dark-mode;
+                                        clicked => {
+                                            root.place-typed-signature(root.typed-sig-text);
+                                            root.typed-sig-text = "";
+                                        }
+                                    }
+                                    ActionButton {
+                                        label: "Upload Image";
+                                        icon: @image-url("icons/folder-open.svg");
+                                        has-icon: true;
+                                        dark-mode: root.dark-mode;
+                                        clicked => { root.upload-signature-image(); }
+                                    }
+                                }
+
+                                if root.active-sig-id >= 0: Rectangle {
+                                    border-radius: 10px;
+                                    background: bg-subtle;
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: "Selected: X " + root.active-sig-x-pct + "%  Y " + root.active-sig-y-pct + "%  W " + root.active-sig-w-pct + "%";
+                                            font-size: 12px;
+                                            color: ink-secondary;
+                                        }
+                                        ActionButton {
+                                            label: "Remove Signature";
+                                            icon: @image-url("icons/trash.svg");
+                                            has-icon: true;
+                                            danger: true;
+                                            dark-mode: root.dark-mode;
+                                            clicked => { root.remove-signature(root.active-sig-id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Modern Responsive Card Grid (Organize Mode)
+            if page-count > 0 && view-mode == 1: org-scroll := ScrollView {
+                vertical-stretch: 1;
+                property <int> grid-cols: Math.max(2, Math.floor((self.visible-width - 40px) / 252px));
+                property <length> card-w: (self.visible-width - 40px - (grid-cols - 1) * 16px) / grid-cols;
+                property <int> grid-rows: Math.ceil(root.page-count / grid-cols);
+                content-width: self.visible-width;
+                content-height: Math.max(self.visible-height, 40px + grid-rows * 308px);
+
+                Rectangle {
+                    width: parent.content-width;
+                    height: parent.content-height;
+                    background: bg-desk;
+
+                    for item[idx] in root.page-thumbs: Rectangle {
+                        x: 20px + Math.mod(idx, org-scroll.grid-cols) * (org-scroll.card-w + 16px);
+                        y: 20px + Math.floor(idx / org-scroll.grid-cols) * 308px;
+                        width: org-scroll.card-w;
+                        height: 292px;
+                        border-radius: 12px;
+                        background: bg-elevated;
+                        border-width: item.selected ? 2px : 0px;
+                        border-color: accent;
+
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            Rectangle {
+                                height: 198px;
+                                border-radius: 8px;
+                                background: bg-subtle;
+
+                                Image {
+                                    source: item.thumb;
+                                    width: parent.width - 12px;
+                                    height: parent.height - 12px;
+                                    image-fit: contain;
+                                }
+
+                                // Page number badge
+                                Rectangle {
+                                    x: 8px;
+                                    y: 8px;
+                                    height: 22px;
+                                    min-width: 28px;
+                                    border-radius: 6px;
+                                    background: item.selected ? accent : (dark-mode ? #18181bcc : #ffffffdd);
+                                    HorizontalLayout {
+                                        padding-left: 7px;
+                                        padding-right: 7px;
+                                        Text {
+                                            text: "#" + item.page-number;
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: item.selected ? #ffffff : ink-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                if item.has-edits: Rectangle {
+                                    x: 8px;
+                                    y: parent.height - 28px;
+                                    height: 20px;
+                                    width: 58px;
+                                    border-radius: 5px;
+                                    background: accent;
+                                    Text {
+                                        text: "Edited";
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: #ffffff;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-select-page(item.id); }
+                                }
+                            }
+
+                            Text {
+                                text: item.source-name;
+                                font-size: 12px;
+                                font-weight: 500;
+                                color: ink-secondary;
+                                overflow: elide;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                ActionButton {
+                                    icon: @image-url("icons/chevron-left.svg");
+                                    has-icon: true;
+                                    ghost: true;
+                                    height: 32px;
+                                    enabled: idx > 0;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.move-page-left(idx); }
+                                }
+                                ActionButton {
+                                    icon: @image-url("icons/chevron-right.svg");
+                                    has-icon: true;
+                                    ghost: true;
+                                    height: 32px;
+                                    enabled: idx + 1 < root.page-count;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.move-page-right(idx); }
+                                }
+                                ActionButton {
+                                    icon: @image-url("icons/rotate-left.svg");
+                                    has-icon: true;
+                                    ghost: true;
+                                    height: 32px;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.rotate-page-left(item.id); }
+                                }
+                                ActionButton {
+                                    icon: @image-url("icons/rotate-right.svg");
+                                    has-icon: true;
+                                    ghost: true;
+                                    height: 32px;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.rotate-page-right(item.id); }
+                                }
+                                ActionButton {
+                                    label: "Edit";
+                                    icon: @image-url("icons/eye.svg");
+                                    has-icon: true;
+                                    height: 32px;
+                                    horizontal-stretch: 1;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.open-page-in-reader(idx); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Export Popover (with click-outside dismiss)
+    if root.export-menu-open: TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.export-menu-open = false; }
+    }
+    if root.export-menu-open: Rectangle {
+        x: parent.width - 278px;
+        y: 56px;
+        width: 262px;
+        height: 162px;
+        border-radius: 12px;
+        background: bg-elevated;
+        border-width: 1px;
+        border-color: border-subtle;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: #00000028;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            CheckBox {
+                text: "Compress streams on export";
+                checked <=> root.compress-export;
+            }
+            ActionButton {
+                label: "Export Selected (" + root.selected-count + ")";
+                enabled: root.selected-count > 0;
+                dark-mode: root.dark-mode;
+                clicked => {
+                    root.export-menu-open = false;
+                    root.export-selected();
+                }
+            }
+            ActionButton {
+                label: "Export PDF";
+                icon: @image-url("icons/download.svg");
+                has-icon: true;
+                primary: true;
+                dark-mode: root.dark-mode;
+                clicked => {
+                    root.export-menu-open = false;
+                    root.export-all();
+                }
+            }
+        }
+    }
+
+    // Password Modal
+    if root.password-modal-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000088;
+        TouchArea {}
+        Rectangle {
+            width: 420px;
+            height: 236px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 14px;
+            background: bg-elevated;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000038;
+
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: "Unlock PDF";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: ink-primary;
+                }
+                Text {
+                    text: "Enter password for " + root.password-file-name + ". Passwords stay in memory only.";
+                    font-size: 12px;
+                    color: ink-secondary;
+                    wrap: word-wrap;
+                }
+                LineEdit {
+                    text <=> root.password-input;
+                    input-type: password;
+                    placeholder-text: "Document password";
+                    init => { self.focus(); }
+                    accepted => {
+                        if (root.password-input != "") {
+                            root.submit-password(root.password-input);
+                        }
+                    }
+                }
+                if root.password-error != "": Text {
+                    text: root.password-error;
+                    font-size: 12px;
+                    color: dark-mode ? #f87171 : #b91c1c;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    ActionButton {
+                        label: "Cancel";
+                        dark-mode: root.dark-mode;
+                        clicked => { root.cancel-password(); }
+                    }
+                    ActionButton {
+                        label: "Unlock";
+                        primary: true;
+                        enabled: root.password-input != "";
+                        dark-mode: root.dark-mode;
+                        clicked => { root.submit-password(root.password-input); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Batch Split Modal
+    if root.split-modal-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000088;
+        TouchArea {}
+        Rectangle {
+            width: 470px;
+            height: 374px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 14px;
+            background: bg-elevated;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000038;
+
+            VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: "Batch Split PDF";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: ink-primary;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    ActionButton {
+                        label: "Every N";
+                        active: root.split-mode-index == 0;
+                        dark-mode: root.dark-mode;
+                        clicked => { root.split-mode-index = 0; }
+                    }
+                    ActionButton {
+                        label: "One Per Page";
+                        active: root.split-mode-index == 1;
+                        dark-mode: root.dark-mode;
+                        clicked => { root.split-mode-index = 1; }
+                    }
+                    ActionButton {
+                        label: "Ranges";
+                        active: root.split-mode-index == 2;
+                        dark-mode: root.dark-mode;
+                        clicked => { root.split-mode-index = 2; }
+                    }
+                }
+                if root.split-mode-index == 0: LineEdit {
+                    text <=> root.split-every-n;
+                    placeholder-text: "Pages per file (e.g. 2)";
+                }
+                if root.split-mode-index == 2: LineEdit {
+                    text <=> root.split-ranges;
+                    placeholder-text: "Ranges (e.g. 1-2, 3-5)";
+                }
+                LineEdit {
+                    text <=> root.split-prefix;
+                    placeholder-text: "Output file prefix";
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        text <=> root.split-output-dir;
+                        placeholder-text: "Output folder";
+                        horizontal-stretch: 1;
+                    }
+                    ActionButton {
+                        label: "Choose Folder";
+                        icon: @image-url("icons/folder-open.svg");
+                        has-icon: true;
+                        dark-mode: root.dark-mode;
+                        clicked => { root.pick-split-dir(); }
+                    }
+                }
+                if root.split-error != "": Text {
+                    text: root.split-error;
+                    font-size: 12px;
+                    color: dark-mode ? #f87171 : #b91c1c;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    ActionButton {
+                        label: "Cancel";
+                        dark-mode: root.dark-mode;
+                        clicked => { root.split-modal-open = false; }
+                    }
+                    ActionButton {
+                        label: "Split PDF";
+                        icon: @image-url("icons/scissors.svg");
+                        has-icon: true;
+                        primary: true;
+                        dark-mode: root.dark-mode;
+                        clicked => { root.run-split(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Settings & About Modal
+    if root.settings-modal-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000088;
+        TouchArea {
+            clicked => { root.settings-modal-open = false; }
+        }
+        Rectangle {
+            width: 490px;
+            height: 440px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 14px;
+            background: bg-elevated;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000038;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: "Settings & About";
+                        font-size: 17px;
+                        font-weight: 700;
+                        color: ink-primary;
+                        vertical-alignment: center;
+                    }
+                    ActionButton {
+                        icon: @image-url("icons/close.svg");
+                        has-icon: true;
+                        ghost: true;
+                        dark-mode: root.dark-mode;
+                        clicked => { root.settings-modal-open = false; }
+                    }
+                }
+
+                Rectangle {
+                    border-radius: 10px;
+                    background: bg-surface;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Text {
+                            text: "Preferences";
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: ink-primary;
+                        }
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text {
+                                text: "Appearance";
+                                font-size: 13px;
+                                color: ink-secondary;
+                                vertical-alignment: center;
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                ActionButton {
+                                    label: "Light";
+                                    height: 30px;
+                                    active: !root.dark-mode;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.dark-mode = false; }
+                                }
+                                ActionButton {
+                                    label: "Dark";
+                                    height: 30px;
+                                    active: root.dark-mode;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.dark-mode = true; }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text {
+                                text: "Zoom Level";
+                                font-size: 13px;
+                                color: ink-secondary;
+                                vertical-alignment: center;
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                ActionButton {
+                                    label: "75%";
+                                    height: 30px;
+                                    active: root.zoom-percent == 75;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.set-zoom-percent(75); }
+                                }
+                                ActionButton {
+                                    label: "100%";
+                                    height: 30px;
+                                    active: root.zoom-percent == 100;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.set-zoom-percent(100); }
+                                }
+                                ActionButton {
+                                    label: "125%";
+                                    height: 30px;
+                                    active: root.zoom-percent == 125;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.set-zoom-percent(125); }
+                                }
+                                ActionButton {
+                                    label: "150%";
+                                    height: 30px;
+                                    active: root.zoom-percent == 150;
+                                    dark-mode: root.dark-mode;
+                                    clicked => { root.set-zoom-percent(150); }
+                                }
+                            }
+                        }
+                        CheckBox {
+                            text: "Compress PDF streams on export by default";
+                            checked <=> root.compress-export;
+                        }
+                        CheckBox {
+                            text: "Show left sidebar";
+                            checked <=> root.sidebar-open;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    border-radius: 10px;
+                    background: bg-surface;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 6px;
+                        Text {
+                            text: "About Cutleaf v0.1.0";
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: ink-primary;
+                        }
+                        Text {
+                            text: "100% offline desktop PDF workbench powered by Rust, lopdf, Poppler, and Slint. Zero telemetry or network access; passwords stay in memory only.";
+                            font-size: 12px;
+                            color: ink-secondary;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Shortcuts: Ctrl+O Open  |  Ctrl+S Export  |  Ctrl+W Clear  |  Ctrl+F Find  |  Ctrl+Z / Ctrl+Shift+Z Undo/Redo";
+                            font-size: 11px;
+                            color: ink-secondary;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

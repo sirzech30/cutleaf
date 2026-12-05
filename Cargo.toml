@@ -1,0 +1,33 @@
+[package]
+name = "cutleaf"
+version = "0.1.0"
+description = "Lightweight native PDF workbench built with Slint and Rust"
+authors = ["Cutleaf Contributors"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.88"
+keywords = ["pdf", "slint", "poppler", "redaction", "desktop"]
+categories = ["gui", "multimedia::images"]
+
+[lib]
+name = "cutleaf_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cutleaf"
+path = "src/main.rs"
+
+[build-dependencies]
+slint-build = "1"
+
+[dependencies]
+slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030"] }
+arboard = { version = "3", default-features = false }
+rfd = "0.15"
+lopdf = "0.47"
+image = { version = "0.25", default-features = false, features = ["png"] }
+base64 = "0.22"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"

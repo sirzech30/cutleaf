@@ -1,0 +1,6 @@
+/target/
+*.log
+.DS_Store
+.superpowers/
+DESIGN.md
+docs/superpowers/
