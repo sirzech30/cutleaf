@@ -1,0 +1,63 @@
+export struct PageThumbItem {
+    id: int,
+    page-number: int,
+    source-name: string,
+    selected: bool,
+    has-edits: bool,
+    thumb: image,
+}
+
+export struct TocItem {
+    title: string,
+    page-index: int,
+    indent: length,
+}
+
+export struct RedactionBoxItem {
+    id: int,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+}
+
+export struct SignatureBoxItem {
+    id: int,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    img: image,
+}
+
+export struct SearchHighlightItem {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+}
+
+export struct ScrollPageItem {
+    id: int,
+    page-number: int,
+    source-name: string,
+    width: length,
+    height: length,
+    img: image,
+    redactions: [RedactionBoxItem],
+    signatures: [SignatureBoxItem],
+    highlights: [SearchHighlightItem],
+}
+
+export global Theme {
+    in-out property <bool> dark-mode: false;
+    out property <color> bg-desk: dark-mode ? #0c0c0e : #e9e7e0;
+    out property <color> bg-surface: dark-mode ? #141418 : #f4f3ee;
+    out property <color> bg-elevated: dark-mode ? #1b1b20 : #ffffff;
+    out property <color> bg-subtle: dark-mode ? #24242b : #eceae2;
+    out property <color> border-subtle: dark-mode ? #2b2b33 : #dfddd4;
+    out property <color> border-strong: dark-mode ? #63636e : #78716c;
+    out property <color> ink-primary: dark-mode ? #f4f4f5 : #18181b;
+    out property <color> ink-secondary: dark-mode ? #a1a1aa : #52525b;
+    out property <color> accent: dark-mode ? #ea580c : #c2410c;
+}

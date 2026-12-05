@@ -1,0 +1,198 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component ReaderInspector inherits Rectangle {
+    in property <int> reader-tool: 0;
+    in property <int> active-redaction-count: 0;
+    in property <int> active-sig-id: -1;
+    in property <int> active-sig-x-pct: 60;
+    in property <int> active-sig-y-pct: 80;
+    in property <int> active-sig-w-pct: 30;
+    in-out property <string> typed-sig-text: "";
+    in property <image> sig-pad-image;
+    in property <bool> sig-pad-has-stroke: false;
+
+    callback undo-redaction();
+    callback clear-redactions();
+    callback sig-pad-stroke(float, float, float, float);
+    callback sig-pad-clear();
+    callback sig-pad-place();
+    callback place-typed-signature(string);
+    callback upload-signature-image();
+    callback remove-signature(int);
+
+    property <bool> pad-drawing: false;
+    property <float> pad-last-x: 0;
+    property <float> pad-last-y: 0;
+
+    width: 312px;
+    background: Theme.bg-elevated;
+
+    Rectangle {
+        x: 0px;
+        width: 1px;
+        height: 100%;
+        background: Theme.border-subtle;
+    }
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        alignment: start;
+
+        if root.reader-tool == 1: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "Redact Page";
+                font-size: 16px;
+                font-weight: 700;
+                color: Theme.ink-primary;
+            }
+            Text {
+                text: "Drag on any page to draw black redaction boxes. Redacted pages are flattened on export so text cannot be copied.";
+                font-size: 12px;
+                color: Theme.ink-secondary;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ActionButton {
+                    label: "Undo Box";
+                    icon: @image-url("../icons/undo.svg");
+                    has-icon: true;
+                    enabled: root.active-redaction-count > 0;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.undo-redaction(); }
+                }
+                ActionButton {
+                    label: "Clear (" + root.active-redaction-count + ")";
+                    icon: @image-url("../icons/trash.svg");
+                    has-icon: true;
+                    danger: true;
+                    enabled: root.active-redaction-count > 0;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.clear-redactions(); }
+                }
+            }
+        }
+
+        if root.reader-tool == 2: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "Sign Page";
+                font-size: 16px;
+                font-weight: 700;
+                color: Theme.ink-primary;
+            }
+            Text {
+                text: "Draw, type, or upload a signature, then drag it freely on the page.";
+                font-size: 12px;
+                color: Theme.ink-secondary;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                height: 94px;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+                background: #ffffff;
+                clip: true;
+
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.sig-pad-image;
+                    image-fit: fill;
+                }
+
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: crosshair;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                            root.pad-drawing = true;
+                            root.pad-last-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0) * 320.0;
+                            root.pad-last-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0) * 100.0;
+                            root.sig-pad-stroke(root.pad-last-x, root.pad-last-y, root.pad-last-x, root.pad-last-y);
+                        } else if (ev.kind == PointerEventKind.move && root.pad-drawing) {
+                            let nx = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0) * 320.0;
+                            let ny = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0) * 100.0;
+                            root.sig-pad-stroke(root.pad-last-x, root.pad-last-y, nx, ny);
+                            root.pad-last-x = nx;
+                            root.pad-last-y = ny;
+                        } else if (ev.kind == PointerEventKind.up && root.pad-drawing) {
+                            root.pad-drawing = false;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                ActionButton {
+                    label: "Clear";
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.sig-pad-clear(); }
+                }
+                ActionButton {
+                    label: "Place Drawn";
+                    icon: @image-url("../icons/pen.svg");
+                    has-icon: true;
+                    primary: true;
+                    enabled: root.sig-pad-has-stroke;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.sig-pad-place(); }
+                }
+            }
+
+            LineEdit {
+                text <=> root.typed-sig-text;
+                placeholder-text: "Or type your name";
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                ActionButton {
+                    label: "Place Typed";
+                    enabled: root.typed-sig-text != "";
+                    dark-mode: Theme.dark-mode;
+                    clicked => {
+                        root.place-typed-signature(root.typed-sig-text);
+                        root.typed-sig-text = "";
+                    }
+                }
+                ActionButton {
+                    label: "Upload Image";
+                    icon: @image-url("../icons/folder-open.svg");
+                    has-icon: true;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.upload-signature-image(); }
+                }
+            }
+
+            if root.active-sig-id >= 0: Rectangle {
+                border-radius: 10px;
+                background: Theme.bg-subtle;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: "Selected: X " + root.active-sig-x-pct + "%  Y " + root.active-sig-y-pct + "%  W " + root.active-sig-w-pct + "%";
+                        font-size: 12px;
+                        color: Theme.ink-secondary;
+                    }
+                    ActionButton {
+                        label: "Remove Signature";
+                        icon: @image-url("../icons/trash.svg");
+                        has-icon: true;
+                        danger: true;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.remove-signature(root.active-sig-id); }
+                    }
+                }
+            }
+        }
+    }
+}

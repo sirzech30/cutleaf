@@ -800,4 +800,72 @@ mod tests {
         .expect("extract_text_in_rect should run");
         assert!(extracted.to_lowercase().contains("cutleaf"));
     }
+
+    #[test]
+    fn render_pdf_page_rgba_handles_normal_and_rotated_pages() {
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("test-pdfs")
+            .join("sample-5pages.pdf");
+        let normal = render_pdf_page_rgba(&sample, None, 0, 200, 0).expect("render 0 deg");
+        assert_eq!(normal.width, 200);
+        assert!(normal.height > 200);
+        assert_eq!(
+            normal.data.len(),
+            (normal.width as usize) * (normal.height as usize) * 4
+        );
+
+        let rotated = render_pdf_page_rgba(&sample, None, 0, 200, 90).expect("render 90 deg");
+        assert_eq!(rotated.width, 200);
+        assert!(rotated.height < 200);
+    }
+
+    #[test]
+    fn render_typed_signature_png_validates_and_renders() {
+        assert!(render_typed_signature_png("   ").is_err());
+        let b64 = render_typed_signature_png("Cutleaf User").expect("typed signature PNG");
+        let bytes = BASE64.decode(b64).expect("valid base64");
+        let img = image::load_from_memory_with_format(&bytes, ImageFormat::Png)
+            .expect("valid PNG")
+            .to_rgba8();
+        assert_eq!(img.dimensions(), (360, 100));
+        assert!(img.pixels().any(|p| p.0[3] > 0));
+    }
+
+    #[test]
+    fn render_flattened_redaction_png_burns_solid_black_box() {
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("test-pdfs")
+            .join("sample-5pages.pdf");
+        let redactions = vec![RedactionRect {
+            id: 1,
+            x: 0.1,
+            y: 0.1,
+            width: 0.3,
+            height: 0.2,
+        }];
+        let b64 = render_flattened_redaction_png(&sample, None, 0, 0, &redactions, &[])
+            .expect("flattened redaction PNG");
+        let bytes = BASE64.decode(b64).expect("valid base64");
+        let img = image::load_from_memory_with_format(&bytes, ImageFormat::Png)
+            .expect("valid PNG")
+            .to_rgba8();
+        let (w, h) = img.dimensions();
+        assert_eq!(w, 1500);
+        let px = img.get_pixel((w as f32 * 0.25) as u32, (h as f32 * 0.20) as u32);
+        assert_eq!(px.0, [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn extract_toc_handles_sample_and_missing_file() {
+        let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("test-pdfs")
+            .join("sample-5pages.pdf");
+        let toc = extract_toc(&sample, None).expect("extract_toc on sample PDF");
+        assert!(toc.len() <= 2000);
+
+        let missing = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("test-pdfs")
+            .join("does-not-exist.pdf");
+        assert!(extract_toc(&missing, None).is_err());
+    }
 }

@@ -1,0 +1,56 @@
+import { CheckBox } from "std-widgets.slint";
+import { Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component ExportPopover inherits TouchArea {
+    in property <int> selected-count: 0;
+    in-out property <bool> compress-export: true;
+    callback close();
+    callback export-selected();
+    callback export-all();
+
+    width: 100%;
+    height: 100%;
+    clicked => { root.close(); }
+
+    Rectangle {
+        x: parent.width - 284px;
+        y: 56px;
+        width: 268px;
+        height: 162px;
+        border-radius: 12px;
+        background: Theme.bg-elevated;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: #00000028;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            CheckBox {
+                text: "Compress streams on export";
+                checked <=> root.compress-export;
+            }
+            ActionButton {
+                label: "Export Selected (" + root.selected-count + ")";
+                enabled: root.selected-count > 0;
+                dark-mode: Theme.dark-mode;
+                clicked => {
+                    root.close();
+                    root.export-selected();
+                }
+            }
+            ActionButton {
+                label: "Export PDF";
+                icon: @image-url("../icons/download.svg");
+                has-icon: true;
+                primary: true;
+                dark-mode: Theme.dark-mode;
+                clicked => {
+                    root.close();
+                    root.export-all();
+                }
+            }
+        }
+    }
+}

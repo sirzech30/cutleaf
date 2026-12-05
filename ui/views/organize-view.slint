@@ -1,0 +1,155 @@
+import { ScrollView } from "std-widgets.slint";
+import { PageThumbItem, Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component OrganizeView inherits ScrollView {
+    in property <int> page-count: 0;
+    in property <[PageThumbItem]> page-thumbs: [];
+
+    callback toggle-select-page(int);
+    callback move-page-left(int);
+    callback move-page-right(int);
+    callback rotate-page-left(int);
+    callback rotate-page-right(int);
+    callback open-page-in-reader(int);
+
+    property <int> grid-cols: Math.max(2, Math.floor((self.visible-width - 40px) / 252px));
+    property <length> card-w: (self.visible-width - 40px - (grid-cols - 1) * 16px) / grid-cols;
+    property <int> grid-rows: Math.ceil(root.page-count / grid-cols);
+
+    vertical-stretch: 1;
+    content-width: self.visible-width;
+    content-height: Math.max(self.visible-height, 40px + grid-rows * 308px);
+
+    Rectangle {
+        width: parent.content-width;
+        height: parent.content-height;
+        background: Theme.bg-desk;
+
+        for item[idx] in root.page-thumbs: Rectangle {
+            x: 20px + Math.mod(idx, root.grid-cols) * (root.card-w + 16px);
+            y: 20px + Math.floor(idx / root.grid-cols) * 308px;
+            width: root.card-w;
+            height: 292px;
+            border-radius: 12px;
+            background: Theme.bg-elevated;
+            border-width: item.selected ? 2px : 0px;
+            border-color: Theme.accent;
+
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+
+                Rectangle {
+                    height: 198px;
+                    border-radius: 8px;
+                    background: Theme.bg-subtle;
+
+                    Image {
+                        source: item.thumb;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+                        image-fit: contain;
+                    }
+
+                    Rectangle {
+                        x: 8px;
+                        y: 8px;
+                        height: 22px;
+                        min-width: 28px;
+                        border-radius: 6px;
+                        background: item.selected ? Theme.accent : (Theme.dark-mode ? #18181bcc : #ffffffdd);
+                        HorizontalLayout {
+                            padding-left: 7px;
+                            padding-right: 7px;
+                            Text {
+                                text: "#" + item.page-number;
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: item.selected ? #ffffff : Theme.ink-primary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if item.has-edits: Rectangle {
+                        x: 8px;
+                        y: parent.height - 28px;
+                        height: 20px;
+                        width: 58px;
+                        border-radius: 5px;
+                        background: Theme.accent;
+                        Text {
+                            text: "Edited";
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: #ffffff;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.toggle-select-page(item.id); }
+                    }
+                }
+
+                Text {
+                    text: item.source-name;
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.ink-secondary;
+                    overflow: elide;
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    ActionButton {
+                        icon: @image-url("../icons/chevron-left.svg");
+                        has-icon: true;
+                        ghost: true;
+                        height: 32px;
+                        enabled: idx > 0;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.move-page-left(idx); }
+                    }
+                    ActionButton {
+                        icon: @image-url("../icons/chevron-right.svg");
+                        has-icon: true;
+                        ghost: true;
+                        height: 32px;
+                        enabled: idx + 1 < root.page-count;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.move-page-right(idx); }
+                    }
+                    ActionButton {
+                        icon: @image-url("../icons/rotate-left.svg");
+                        has-icon: true;
+                        ghost: true;
+                        height: 32px;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.rotate-page-left(item.id); }
+                    }
+                    ActionButton {
+                        icon: @image-url("../icons/rotate-right.svg");
+                        has-icon: true;
+                        ghost: true;
+                        height: 32px;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.rotate-page-right(item.id); }
+                    }
+                    ActionButton {
+                        label: "Edit";
+                        icon: @image-url("../icons/eye.svg");
+                        has-icon: true;
+                        height: 32px;
+                        horizontal-stretch: 1;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.open-page-in-reader(idx); }
+                    }
+                }
+            }
+        }
+    }
+}

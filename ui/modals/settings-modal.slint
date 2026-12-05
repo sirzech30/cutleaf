@@ -1,0 +1,172 @@
+import { CheckBox } from "std-widgets.slint";
+import { Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component SettingsModal inherits Rectangle {
+    in-out property <bool> dark-mode: false;
+    in property <int> zoom-percent: 100;
+    in-out property <bool> compress-export: true;
+    in-out property <bool> sidebar-open: true;
+    callback close();
+    callback set-zoom-percent(int);
+
+    width: 100%;
+    height: 100%;
+    background: #00000088;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+
+    Rectangle {
+        width: 480px;
+        height: 440px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 14px;
+        background: Theme.bg-elevated;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000038;
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "Settings & About";
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: Theme.ink-primary;
+                    vertical-alignment: center;
+                }
+                ActionButton {
+                    icon: @image-url("../icons/close.svg");
+                    has-icon: true;
+                    ghost: true;
+                    dark-mode: root.dark-mode;
+                    clicked => { root.close(); }
+                }
+            }
+
+            Rectangle {
+                border-radius: 10px;
+                background: Theme.bg-surface;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: "Preferences";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.ink-primary;
+                    }
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: "Appearance";
+                            font-size: 13px;
+                            color: Theme.ink-secondary;
+                            vertical-alignment: center;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ActionButton {
+                                label: "Light";
+                                height: 30px;
+                                active: !root.dark-mode;
+                                dark-mode: root.dark-mode;
+                                clicked => { root.dark-mode = false; }
+                            }
+                            ActionButton {
+                                label: "Dark";
+                                height: 30px;
+                                active: root.dark-mode;
+                                dark-mode: root.dark-mode;
+                                clicked => { root.dark-mode = true; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: "Zoom Level";
+                            font-size: 13px;
+                            color: Theme.ink-secondary;
+                            vertical-alignment: center;
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            ActionButton {
+                                label: "75%";
+                                height: 30px;
+                                active: root.zoom-percent == 75;
+                                dark-mode: root.dark-mode;
+                                clicked => { root.set-zoom-percent(75); }
+                            }
+                            ActionButton {
+                                label: "100%";
+                                height: 30px;
+                                active: root.zoom-percent == 100;
+                                dark-mode: root.dark-mode;
+                                clicked => { root.set-zoom-percent(100); }
+                            }
+                            ActionButton {
+                                label: "125%";
+                                height: 30px;
+                                active: root.zoom-percent == 125;
+                                dark-mode: root.dark-mode;
+                                clicked => { root.set-zoom-percent(125); }
+                            }
+                            ActionButton {
+                                label: "150%";
+                                height: 30px;
+                                active: root.zoom-percent == 150;
+                                dark-mode: root.dark-mode;
+                                clicked => { root.set-zoom-percent(150); }
+                            }
+                        }
+                    }
+                    CheckBox {
+                        text: "Compress PDF streams on export by default";
+                        checked <=> root.compress-export;
+                    }
+                    CheckBox {
+                        text: "Show left sidebar";
+                        checked <=> root.sidebar-open;
+                    }
+                }
+            }
+
+            Rectangle {
+                border-radius: 10px;
+                background: Theme.bg-surface;
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 6px;
+                    Text {
+                        text: "About Cutleaf v0.1.0";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.ink-primary;
+                    }
+                    Text {
+                        text: "100% offline desktop PDF workbench powered by Rust, lopdf, Poppler, and Slint. Zero telemetry or network access; passwords stay in memory only.";
+                        font-size: 12px;
+                        color: Theme.ink-secondary;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "Shortcuts: Ctrl+O Open  |  Ctrl+S Export  |  Ctrl+W Clear  |  Ctrl+F Find  |  Ctrl+Z / Ctrl+Shift+Z Undo/Redo";
+                        font-size: 11px;
+                        color: Theme.ink-secondary;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

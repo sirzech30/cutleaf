@@ -1,0 +1,72 @@
+export component ActionButton inherits Rectangle {
+    in property <string> label: "";
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> ghost: false;
+    in property <bool> primary: false;
+    in property <bool> active: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    in property <bool> dark-mode: false;
+    callback clicked();
+
+    height: 34px;
+    min-width: 34px;
+    border-radius: 8px;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: (primary || active) ? (dark-mode ? #f4f4f5 : #18181b) : (dark-mode ? #fb923c : #c2410c);
+    background: !enabled ? (ghost ? transparent : (dark-mode ? #1e1e24 : #efefec))
+              : primary ? (ta.has-hover ? (dark-mode ? #f97316 : #9a3412) : (dark-mode ? #ea580c : #c2410c))
+              : active ? (dark-mode ? #f4f4f5 : #18181b)
+              : danger ? (ta.has-hover ? (dark-mode ? #451a1d : #fee2e2) : (dark-mode ? #2a1215 : #fef2f2))
+              : ghost ? (ta.has-hover ? (dark-mode ? #27272e : #e7e5de) : transparent)
+              : (ta.has-hover ? (dark-mode ? #2c2c34 : #e7e5de) : (dark-mode ? #232329 : #f0eee8));
+    opacity: enabled ? 1.0 : 0.38;
+
+    animate background { duration: 120ms; easing: ease-out; }
+
+    property <color> fg: primary ? (dark-mode ? #18181b : #ffffff)
+                       : active ? (dark-mode ? #18181b : #ffffff)
+                       : danger ? (dark-mode ? #f87171 : #b91c1c)
+                       : (dark-mode ? #f4f4f5 : #18181b);
+
+    HorizontalLayout {
+        padding-left: label == "" ? 9px : 12px;
+        padding-right: label == "" ? 9px : 12px;
+        spacing: 6px;
+        alignment: center;
+
+        if has-icon: Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            colorize: root.fg;
+            y: (parent.height - self.height) / 2;
+        }
+
+        if label != "": Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: (primary || active) ? 600 : 500;
+            vertical-alignment: center;
+            color: root.fg;
+        }
+    }
+
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if (ev.text == Key.Return || ev.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}

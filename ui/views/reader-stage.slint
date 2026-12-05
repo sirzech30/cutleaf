@@ -1,0 +1,309 @@
+import { ScrollView } from "std-widgets.slint";
+import { ScrollPageItem, Theme } from "../types.slint";
+
+export component ReaderStage inherits ScrollView {
+    in property <[ScrollPageItem]> scroll-pages: [];
+    in property <length> stage-content-width: 768px;
+    in property <length> stage-content-height: 1000px;
+    in-out property <length> stage-viewport-y: 0px;
+    in-out property <length> stage-visible-width: 780px;
+    in-out property <int> reader-tool: 0;
+
+    in-out property <int> text-sel-page-idx: -1;
+    in-out property <bool> text-selecting-now: false;
+    in-out property <float> text-sel-start-x: 0;
+    in-out property <float> text-sel-start-y: 0;
+    in-out property <float> text-sel-cur-x: 0;
+    in-out property <float> text-sel-cur-y: 0;
+
+    in-out property <int> active-sig-id: -1;
+    in-out property <int> active-sig-x-pct: 60;
+    in-out property <int> active-sig-y-pct: 80;
+    in-out property <int> active-sig-w-pct: 30;
+
+    callback stage-scrolled(length, length);
+    callback select-text-rect(int, float, float, float, float);
+    callback add-redaction(int, float, float, float, float);
+    callback commit-signature-transform(int, int, float, float, float, float);
+
+    property <bool> redacting-now: false;
+    property <int> redacting-page-idx: -1;
+    property <float> draft-start-x: 0;
+    property <float> draft-start-y: 0;
+    property <float> draft-cur-x: 0;
+    property <float> draft-cur-y: 0;
+
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    content-width: Math.max(self.width, root.stage-content-width);
+    content-height: Math.max(self.height, root.stage-content-height);
+    content-y <=> root.stage-viewport-y;
+
+    init => { root.stage-visible-width = self.visible-width; }
+    scrolled => {
+        root.stage-visible-width = self.visible-width;
+        root.stage-scrolled(self.content-y, self.visible-height);
+    }
+
+    Rectangle {
+        width: parent.content-width;
+        height: parent.content-height;
+        background: Theme.bg-desk;
+
+        VerticalLayout {
+            padding-top: 24px;
+            padding-bottom: 36px;
+            spacing: 24px;
+            alignment: start;
+
+            for page-item[pidx] in root.scroll-pages: VerticalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                Rectangle {
+                    width: page-item.width;
+                    height: page-item.height;
+                    x: (parent.width - self.width) / 2;
+                    background: #ffffff;
+                    drop-shadow-blur: 14px;
+                    drop-shadow-offset-y: 4px;
+                    drop-shadow-color: #00000022;
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: page-item.img;
+                        image-fit: fill;
+                    }
+
+                    // Search highlights
+                    for h in page-item.highlights: Rectangle {
+                        x: h.x * parent.width;
+                        y: h.y * parent.height;
+                        width: h.width * parent.width;
+                        height: h.height * parent.height;
+                        background: #f59e0b55;
+                        border-width: 1px;
+                        border-color: #d97706;
+                    }
+
+                    // Text selection layer (Read mode)
+                    if root.reader-tool == 0: TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: text;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                root.text-selecting-now = true;
+                                root.text-sel-page-idx = pidx;
+                                root.text-sel-start-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                root.text-sel-start-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                root.text-sel-cur-x = root.text-sel-start-x;
+                                root.text-sel-cur-y = root.text-sel-start-y;
+                            } else if (ev.kind == PointerEventKind.move && root.text-selecting-now && root.text-sel-page-idx == pidx) {
+                                root.text-sel-cur-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                root.text-sel-cur-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                            } else if (ev.kind == PointerEventKind.up && root.text-selecting-now && root.text-sel-page-idx == pidx) {
+                                root.text-selecting-now = false;
+                                let sx = Math.min(root.text-sel-start-x, root.text-sel-cur-x);
+                                let sy = Math.min(root.text-sel-start-y, root.text-sel-cur-y);
+                                let sw = Math.abs(root.text-sel-cur-x - root.text-sel-start-x);
+                                let sh = Math.abs(root.text-sel-cur-y - root.text-sel-start-y);
+                                if (sw > 0.005 || sh > 0.005) {
+                                    root.select-text-rect(pidx, sx, sy, Math.max(sw, 0.01), Math.max(sh, 0.01));
+                                } else {
+                                    root.text-sel-page-idx = -1;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.text-sel-page-idx == pidx: Rectangle {
+                        x: Math.min(root.text-sel-start-x, root.text-sel-cur-x) * parent.width;
+                        y: Math.min(root.text-sel-start-y, root.text-sel-cur-y) * parent.height;
+                        width: Math.abs(root.text-sel-cur-x - root.text-sel-start-x) * parent.width;
+                        height: Math.abs(root.text-sel-cur-y - root.text-sel-start-y) * parent.height;
+                        background: #3b82f638;
+                        border-width: 1px;
+                        border-color: #2563eb;
+                    }
+
+                    // Redact draw layer
+                    if root.reader-tool == 1: TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: crosshair;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                root.redacting-now = true;
+                                root.redacting-page-idx = pidx;
+                                root.draft-start-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                root.draft-start-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                                root.draft-cur-x = root.draft-start-x;
+                                root.draft-cur-y = root.draft-start-y;
+                            } else if (ev.kind == PointerEventKind.move && root.redacting-now && root.redacting-page-idx == pidx) {
+                                root.draft-cur-x = Math.clamp(self.mouse-x / parent.width, 0.0, 1.0);
+                                root.draft-cur-y = Math.clamp(self.mouse-y / parent.height, 0.0, 1.0);
+                            } else if (ev.kind == PointerEventKind.up && root.redacting-now && root.redacting-page-idx == pidx) {
+                                root.redacting-now = false;
+                                root.redacting-page-idx = -1;
+                                let rx = Math.min(root.draft-start-x, root.draft-cur-x);
+                                let ry = Math.min(root.draft-start-y, root.draft-cur-y);
+                                let rw = Math.abs(root.draft-cur-x - root.draft-start-x);
+                                let rh = Math.abs(root.draft-cur-y - root.draft-start-y);
+                                if (rw > 0.01 && rh > 0.01) {
+                                    root.add-redaction(pidx, rx, ry, rw, rh);
+                                }
+                            }
+                        }
+                    }
+
+                    // Committed redactions
+                    for r in page-item.redactions: Rectangle {
+                        x: r.x * parent.width;
+                        y: r.y * parent.height;
+                        width: r.width * parent.width;
+                        height: r.height * parent.height;
+                        background: #000000;
+                    }
+
+                    // Draft redaction box
+                    if root.redacting-now && root.redacting-page-idx == pidx: Rectangle {
+                        x: Math.min(root.draft-start-x, root.draft-cur-x) * parent.width;
+                        y: Math.min(root.draft-start-y, root.draft-cur-y) * parent.height;
+                        width: Math.abs(root.draft-cur-x - root.draft-start-x) * parent.width;
+                        height: Math.abs(root.draft-cur-y - root.draft-start-y) * parent.height;
+                        background: #00000059;
+                        border-width: 2px;
+                        border-color: Theme.accent;
+                    }
+
+                    // Placed signatures (draggable & resizable)
+                    for sig in page-item.signatures: sig-box := Rectangle {
+                        property <bool> is-sel: sig.id == root.active-sig-id && root.reader-tool == 2;
+                        property <bool> moving: false;
+                        property <bool> resizing: false;
+                        property <float> preview-x: sig.x;
+                        property <float> preview-y: sig.y;
+                        property <float> preview-w: sig.width;
+                        property <float> preview-h: sig.height;
+                        property <float> orig-x: sig.x;
+                        property <float> orig-y: sig.y;
+                        property <float> orig-w: sig.width;
+                        property <float> orig-h: sig.height;
+
+                        x: (moving || resizing ? preview-x : sig.x) * parent.width;
+                        y: (moving || resizing ? preview-y : sig.y) * parent.height;
+                        width: (moving || resizing ? preview-w : sig.width) * parent.width;
+                        height: (moving || resizing ? preview-h : sig.height) * parent.height;
+                        border-width: is-sel ? 2px : 0px;
+                        border-color: Theme.accent;
+                        background: is-sel ? #c2410c12 : transparent;
+
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: sig.img;
+                            image-fit: contain;
+                        }
+
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: sig-box.moving ? grabbing : grab;
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                    root.active-sig-id = sig.id;
+                                    root.reader-tool = 2;
+                                    root.active-sig-x-pct = Math.round(sig.x * 100);
+                                    root.active-sig-y-pct = Math.round(sig.y * 100);
+                                    root.active-sig-w-pct = Math.round(sig.width * 100);
+                                    sig-box.moving = true;
+                                    sig-box.orig-x = sig.x;
+                                    sig-box.orig-y = sig.y;
+                                    sig-box.orig-w = sig.width;
+                                    sig-box.orig-h = sig.height;
+                                    sig-box.preview-x = sig.x;
+                                    sig-box.preview-y = sig.y;
+                                    sig-box.preview-w = sig.width;
+                                    sig-box.preview-h = sig.height;
+                                } else if (ev.kind == PointerEventKind.move && sig-box.moving) {
+                                    let dx = (self.mouse-x - self.pressed-x) / page-item.width;
+                                    let dy = (self.mouse-y - self.pressed-y) / page-item.height;
+                                    sig-box.preview-x = Math.clamp(sig-box.preview-x + dx, 0.0, 1.0 - sig-box.orig-w);
+                                    sig-box.preview-y = Math.clamp(sig-box.preview-y + dy, 0.0, 1.0 - sig-box.orig-h);
+                                    root.active-sig-x-pct = Math.round(sig-box.preview-x * 100);
+                                    root.active-sig-y-pct = Math.round(sig-box.preview-y * 100);
+                                } else if (ev.kind == PointerEventKind.up && sig-box.moving) {
+                                    sig-box.moving = false;
+                                    root.commit-signature-transform(
+                                        pidx,
+                                        sig.id,
+                                        sig-box.preview-x,
+                                        sig-box.preview-y,
+                                        sig.width,
+                                        sig.height
+                                    );
+                                }
+                            }
+                        }
+
+                        if is-sel: Rectangle {
+                            width: 14px;
+                            height: 14px;
+                            x: sig-box.width - 7px;
+                            y: sig-box.height - 7px;
+                            border-radius: 7px;
+                            background: Theme.accent;
+                            border-width: 2px;
+                            border-color: #ffffff;
+
+                            TouchArea {
+                                mouse-cursor: nwse-resize;
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                        sig-box.resizing = true;
+                                        sig-box.orig-x = sig.x;
+                                        sig-box.orig-y = sig.y;
+                                        sig-box.orig-w = sig.width;
+                                        sig-box.orig-h = sig.height;
+                                        sig-box.preview-x = sig.x;
+                                        sig-box.preview-y = sig.y;
+                                        sig-box.preview-w = sig.width;
+                                        sig-box.preview-h = sig.height;
+                                    } else if (ev.kind == PointerEventKind.move && sig-box.resizing) {
+                                        let dx = (self.mouse-x - self.pressed-x) / page-item.width;
+                                        let ratio = sig-box.orig-h / Math.max(sig-box.orig-w, 0.01);
+                                        let max-w = Math.min(0.9, Math.min(1.0 - sig-box.orig-x, (1.0 - sig-box.orig-y) / Math.max(ratio, 0.01)));
+                                        let nw = Math.clamp(sig-box.preview-w + dx, 0.05, max-w);
+                                        let nh = Math.clamp(nw * ratio, 0.03, 1.0 - sig-box.orig-y);
+                                        sig-box.preview-w = nw;
+                                        sig-box.preview-h = nh;
+                                        root.active-sig-w-pct = Math.round(nw * 100);
+                                    } else if (ev.kind == PointerEventKind.up && sig-box.resizing) {
+                                        sig-box.resizing = false;
+                                        root.commit-signature-transform(
+                                            pidx,
+                                            sig.id,
+                                            sig.x,
+                                            sig.y,
+                                            sig-box.preview-w,
+                                            sig-box.preview-h
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Page " + page-item.page-number + " (" + page-item.source-name + ")";
+                    font-size: 12px;
+                    color: Theme.ink-secondary;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,267 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component ReaderBar inherits Rectangle {
+    in property <int> active-index: 0;
+    in property <int> page-count: 0;
+    in-out property <string> page-jump-text: "1";
+    in property <int> zoom-percent: 100;
+    in-out property <bool> sidebar-open: true;
+    in-out property <bool> search-open: false;
+    in property <int> reader-tool: 0;
+
+    callback prev-page();
+    callback next-page();
+    callback jump-to-page-text(string);
+    callback zoom-out();
+    callback zoom-in();
+    callback fit-width();
+    callback rotate-current-left();
+    callback rotate-current-right();
+    callback set-reader-tool(int);
+
+    height: 42px;
+    background: Theme.bg-surface;
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: 100%;
+        background: Theme.border-subtle;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        alignment: space-between;
+
+        // Sidebar + Page Jump
+        HorizontalLayout {
+            spacing: 4px;
+            ActionButton {
+                icon: @image-url("../icons/sidebar.svg");
+                has-icon: true;
+                ghost: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.sidebar-open = !root.sidebar-open; }
+            }
+            ActionButton {
+                icon: @image-url("../icons/chevron-left.svg");
+                has-icon: true;
+                ghost: true;
+                enabled: root.active-index > 0;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.prev-page(); }
+            }
+            LineEdit {
+                width: 46px;
+                height: 28px;
+                y: (parent.height - self.height) / 2;
+                text <=> root.page-jump-text;
+                horizontal-alignment: center;
+                accepted => { root.jump-to-page-text(root.page-jump-text); }
+            }
+            Text {
+                text: "of " + root.page-count;
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.ink-secondary;
+                vertical-alignment: center;
+            }
+            ActionButton {
+                icon: @image-url("../icons/chevron-right.svg");
+                has-icon: true;
+                ghost: true;
+                enabled: root.active-index + 1 < root.page-count;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.next-page(); }
+            }
+        }
+
+        // Zoom + Fit Width + Rotate + Search
+        HorizontalLayout {
+            spacing: 4px;
+            ActionButton {
+                icon: @image-url("../icons/zoom-out.svg");
+                has-icon: true;
+                ghost: true;
+                enabled: root.zoom-percent > 50;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.zoom-out(); }
+            }
+            Text {
+                text: root.zoom-percent + "%";
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.ink-secondary;
+                vertical-alignment: center;
+                min-width: 42px;
+                horizontal-alignment: center;
+            }
+            ActionButton {
+                icon: @image-url("../icons/zoom-in.svg");
+                has-icon: true;
+                ghost: true;
+                enabled: root.zoom-percent < 250;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.zoom-in(); }
+            }
+            ActionButton {
+                label: "Fit";
+                ghost: true;
+                height: 30px;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.fit-width(); }
+            }
+            ActionButton {
+                icon: @image-url("../icons/rotate-left.svg");
+                has-icon: true;
+                ghost: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.rotate-current-left(); }
+            }
+            ActionButton {
+                icon: @image-url("../icons/rotate-right.svg");
+                has-icon: true;
+                ghost: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.rotate-current-right(); }
+            }
+            ActionButton {
+                label: "Find";
+                icon: @image-url("../icons/search.svg");
+                has-icon: true;
+                ghost: !root.search-open;
+                active: root.search-open;
+                height: 30px;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.search-open = !root.search-open; }
+            }
+        }
+
+        // Tool segmented pill
+        Rectangle {
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: Theme.bg-subtle;
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 2px;
+                ActionButton {
+                    label: "Read";
+                    icon: @image-url("../icons/eye.svg");
+                    has-icon: true;
+                    height: 26px;
+                    active: root.reader-tool == 0;
+                    ghost: root.reader-tool != 0;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.set-reader-tool(0); }
+                }
+                ActionButton {
+                    label: "Redact";
+                    icon: @image-url("../icons/redact.svg");
+                    has-icon: true;
+                    height: 26px;
+                    active: root.reader-tool == 1;
+                    ghost: root.reader-tool != 1;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.set-reader-tool(1); }
+                }
+                ActionButton {
+                    label: "Sign";
+                    icon: @image-url("../icons/pen.svg");
+                    has-icon: true;
+                    height: 26px;
+                    active: root.reader-tool == 2;
+                    ghost: root.reader-tool != 2;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.set-reader-tool(2); }
+                }
+            }
+        }
+    }
+}
+
+export component SearchBar inherits Rectangle {
+    in-out property <string> search-query: "";
+    in-out property <string> search-status: "";
+    callback run-search(string);
+    callback search-prev();
+    callback search-next();
+    callback close();
+
+    height: 46px;
+    background: Theme.bg-elevated;
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: 100%;
+        background: Theme.border-subtle;
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        alignment: start;
+
+        LineEdit {
+            width: 260px;
+            text <=> root.search-query;
+            placeholder-text: "Find text in PDF...";
+            init => { self.focus(); }
+            accepted => { root.run-search(root.search-query); }
+        }
+        ActionButton {
+            label: "Search";
+            icon: @image-url("../icons/search.svg");
+            has-icon: true;
+            primary: true;
+            dark-mode: Theme.dark-mode;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.run-search(root.search-query); }
+        }
+        ActionButton {
+            icon: @image-url("../icons/chevron-left.svg");
+            has-icon: true;
+            ghost: true;
+            dark-mode: Theme.dark-mode;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.search-prev(); }
+        }
+        ActionButton {
+            icon: @image-url("../icons/chevron-right.svg");
+            has-icon: true;
+            ghost: true;
+            dark-mode: Theme.dark-mode;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.search-next(); }
+        }
+        Text {
+            text: root.search-status;
+            font-size: 12px;
+            color: Theme.ink-secondary;
+            vertical-alignment: center;
+        }
+        ActionButton {
+            icon: @image-url("../icons/close.svg");
+            has-icon: true;
+            ghost: true;
+            dark-mode: Theme.dark-mode;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.close(); }
+        }
+    }
+}

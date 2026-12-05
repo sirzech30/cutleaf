@@ -1,0 +1,72 @@
+import { Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component WelcomeView inherits Rectangle {
+    in property <bool> drag-over: false;
+    callback open-pdfs();
+
+    vertical-stretch: 1;
+    background: Theme.bg-desk;
+
+    Rectangle {
+        width: 500px;
+        height: 292px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: root.drag-over ? Theme.bg-subtle : Theme.bg-elevated;
+        border-radius: 16px;
+        border-width: root.drag-over ? 2px : 0px;
+        border-color: Theme.accent;
+
+        VerticalLayout {
+            padding: 34px;
+            spacing: 14px;
+            alignment: center;
+
+            Rectangle {
+                width: 60px;
+                height: 60px;
+                border-radius: 16px;
+                background: Theme.bg-subtle;
+                x: (parent.width - self.width) / 2;
+
+                Image {
+                    source: @image-url("../icons/file-pdf.svg");
+                    width: 28px;
+                    height: 28px;
+                    colorize: Theme.accent;
+                }
+            }
+
+            Text {
+                text: root.drag-over ? "Release to open PDFs" : "Drop or open a PDF to begin";
+                font-size: 20px;
+                font-weight: 700;
+                color: Theme.ink-primary;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: "Merge, split, redact, sign, and compress PDFs 100% offline. Nothing leaves your device.";
+                font-size: 13px;
+                color: Theme.ink-secondary;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 8px;
+                ActionButton {
+                    label: "Open PDFs";
+                    icon: @image-url("../icons/folder-open.svg");
+                    has-icon: true;
+                    primary: true;
+                    height: 44px;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.open-pdfs(); }
+                }
+            }
+        }
+    }
+}

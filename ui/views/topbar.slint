@@ -1,0 +1,231 @@
+import { Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component TopBar inherits Rectangle {
+    in property <int> page-count: 0;
+    in property <int> selected-count: 0;
+    in-out property <int> view-mode: 0;
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    in property <bool> settings-modal-open: false;
+
+    callback open-pdfs();
+    callback undo-clicked();
+    callback redo-clicked();
+    callback select-all();
+    callback clear-selection();
+    callback rotate-selected();
+    callback delete-selected();
+    callback open-split();
+    callback toggle-export-menu();
+    callback clear-workspace();
+    callback toggle-theme();
+    callback toggle-settings();
+
+    height: 52px;
+    background: Theme.bg-elevated;
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: 100%;
+        background: Theme.border-subtle;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        alignment: space-between;
+
+        // Left: Brand + Page pill + Segmented Mode Switcher
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                background: Theme.accent;
+                y: (parent.height - self.height) / 2;
+                Image {
+                    source: @image-url("../icons/file-pdf.svg");
+                    width: 16px;
+                    height: 16px;
+                    colorize: Theme.dark-mode ? #18181b : #ffffff;
+                }
+            }
+
+            Text {
+                text: "Cutleaf";
+                font-size: 16px;
+                font-weight: 700;
+                color: Theme.ink-primary;
+                vertical-alignment: center;
+            }
+
+            if root.page-count > 0: Rectangle {
+                height: 24px;
+                border-radius: 12px;
+                background: Theme.bg-subtle;
+                y: (parent.height - self.height) / 2;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text {
+                        text: root.page-count + " pages";
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: Theme.ink-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            if root.page-count > 0: Rectangle {
+                height: 36px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 10px;
+                background: Theme.bg-subtle;
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 2px;
+                    ActionButton {
+                        label: "Read";
+                        icon: @image-url("../icons/eye.svg");
+                        has-icon: true;
+                        height: 30px;
+                        active: root.view-mode == 0;
+                        ghost: root.view-mode != 0;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.view-mode = 0; }
+                    }
+                    ActionButton {
+                        label: "Organize";
+                        icon: @image-url("../icons/sidebar.svg");
+                        has-icon: true;
+                        height: 30px;
+                        active: root.view-mode == 1;
+                        ghost: root.view-mode != 1;
+                        dark-mode: Theme.dark-mode;
+                        clicked => { root.view-mode = 1; }
+                    }
+                }
+            }
+        }
+
+        // Right: Clean Document Actions
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+
+            ActionButton {
+                label: "Open";
+                icon: @image-url("../icons/folder-open.svg");
+                has-icon: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.open-pdfs(); }
+            }
+
+            ActionButton {
+                icon: @image-url("../icons/undo.svg");
+                has-icon: true;
+                ghost: true;
+                enabled: root.can-undo;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.undo-clicked(); }
+            }
+            ActionButton {
+                icon: @image-url("../icons/redo.svg");
+                has-icon: true;
+                ghost: true;
+                enabled: root.can-redo;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.redo-clicked(); }
+            }
+
+            if root.view-mode == 1 && root.page-count > 0: ActionButton {
+                label: "All";
+                ghost: true;
+                enabled: root.selected-count < root.page-count;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.select-all(); }
+            }
+            if root.view-mode == 1 && root.page-count > 0: ActionButton {
+                label: "None";
+                ghost: true;
+                enabled: root.selected-count > 0;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.clear-selection(); }
+            }
+            if root.view-mode == 1 && root.page-count > 0: ActionButton {
+                icon: @image-url("../icons/rotate-right.svg");
+                has-icon: true;
+                enabled: root.selected-count > 0;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.rotate-selected(); }
+            }
+            if root.view-mode == 1 && root.page-count > 0: ActionButton {
+                icon: @image-url("../icons/trash.svg");
+                has-icon: true;
+                danger: true;
+                enabled: root.selected-count > 0;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.delete-selected(); }
+            }
+
+            if root.page-count > 0: ActionButton {
+                label: "Split";
+                icon: @image-url("../icons/scissors.svg");
+                has-icon: true;
+                ghost: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.open-split(); }
+            }
+            if root.page-count > 0: ActionButton {
+                label: "Export";
+                icon: @image-url("../icons/download.svg");
+                has-icon: true;
+                primary: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.toggle-export-menu(); }
+            }
+            if root.page-count > 0: ActionButton {
+                icon: @image-url("../icons/close.svg");
+                has-icon: true;
+                ghost: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.clear-workspace(); }
+            }
+
+            ActionButton {
+                icon: Theme.dark-mode ? @image-url("../icons/sun.svg") : @image-url("../icons/moon.svg");
+                has-icon: true;
+                ghost: true;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.toggle-theme(); }
+            }
+            ActionButton {
+                icon: @image-url("../icons/settings.svg");
+                has-icon: true;
+                ghost: true;
+                active: root.settings-modal-open;
+                dark-mode: Theme.dark-mode;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.toggle-settings(); }
+            }
+        }
+    }
+}

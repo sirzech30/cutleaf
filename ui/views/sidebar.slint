@@ -1,0 +1,129 @@
+import { ScrollView } from "std-widgets.slint";
+import { PageThumbItem, TocItem, Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component ReaderSidebar inherits Rectangle {
+    in-out property <int> sidebar-tab: 0;
+    in property <int> active-index: 0;
+    in property <[PageThumbItem]> page-thumbs: [];
+    in property <[TocItem]> toc-items: [];
+    in-out property <length> sidebar-viewport-y: 0px;
+    in-out property <length> sidebar-visible-height: 600px;
+
+    callback select-page(int);
+
+    width: 212px;
+    background: Theme.bg-surface;
+
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        height: 100%;
+        background: Theme.border-subtle;
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 10px;
+
+        Rectangle {
+            height: 34px;
+            border-radius: 9px;
+            background: Theme.bg-subtle;
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 2px;
+                ActionButton {
+                    label: "Pages";
+                    height: 28px;
+                    active: root.sidebar-tab == 0;
+                    ghost: root.sidebar-tab != 0;
+                    dark-mode: Theme.dark-mode;
+                    horizontal-stretch: 1;
+                    clicked => { root.sidebar-tab = 0; }
+                }
+                ActionButton {
+                    label: "Contents";
+                    height: 28px;
+                    active: root.sidebar-tab == 1;
+                    ghost: root.sidebar-tab != 1;
+                    dark-mode: Theme.dark-mode;
+                    horizontal-stretch: 1;
+                    clicked => { root.sidebar-tab = 1; }
+                }
+            }
+        }
+
+        if root.sidebar-tab == 0: ScrollView {
+            vertical-stretch: 1;
+            content-y <=> root.sidebar-viewport-y;
+            scrolled => { root.sidebar-visible-height = self.visible-height; }
+            init => { root.sidebar-visible-height = self.visible-height; }
+            VerticalLayout {
+                spacing: 8px;
+                for item[idx] in root.page-thumbs: Rectangle {
+                    height: 172px;
+                    border-radius: 9px;
+                    background: idx == root.active-index ? Theme.bg-elevated : transparent;
+                    border-width: idx == root.active-index ? 2px : 0px;
+                    border-color: Theme.accent;
+
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 4px;
+                        Image {
+                            source: item.thumb;
+                            image-fit: contain;
+                            height: 138px;
+                        }
+                        Text {
+                            text: "Page " + item.page-number;
+                            font-size: 11px;
+                            font-weight: idx == root.active-index ? 600 : 400;
+                            color: idx == root.active-index ? Theme.ink-primary : Theme.ink-secondary;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-page(idx); }
+                    }
+                }
+            }
+        }
+
+        if root.sidebar-tab == 1: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 4px;
+                alignment: start;
+                if root.toc-items.length == 0: Text {
+                    text: "No Table of Contents in this PDF.";
+                    font-size: 12px;
+                    color: Theme.ink-secondary;
+                    wrap: word-wrap;
+                }
+                for toc in root.toc-items: Rectangle {
+                    height: 32px;
+                    border-radius: 7px;
+                    background: toc-ta.has-hover ? Theme.bg-subtle : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px + toc.indent;
+                        padding-right: 8px;
+                        Text {
+                            text: toc.title;
+                            font-size: 12px;
+                            color: Theme.ink-primary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    toc-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-page(toc.page-index); }
+                    }
+                }
+            }
+        }
+    }
+}

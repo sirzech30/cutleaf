@@ -1,0 +1,114 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../types.slint";
+import { ActionButton } from "../components/action-button.slint";
+
+export component SplitModal inherits Rectangle {
+    in-out property <int> split-mode-index: 0;
+    in-out property <string> split-every-n: "2";
+    in-out property <string> split-ranges: "1-2, 3-4";
+    in-out property <string> split-prefix: "cutleaf_part";
+    in-out property <string> split-output-dir: "";
+    in property <string> split-error: "";
+    callback pick-dir();
+    callback cancel();
+    callback run-split();
+
+    width: 100%;
+    height: 100%;
+    background: #00000088;
+    TouchArea {}
+
+    Rectangle {
+        width: 470px;
+        height: 374px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 14px;
+        background: Theme.bg-elevated;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000038;
+
+        VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            Text {
+                text: "Batch Split PDF";
+                font-size: 17px;
+                font-weight: 700;
+                color: Theme.ink-primary;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                ActionButton {
+                    label: "Every N";
+                    active: root.split-mode-index == 0;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.split-mode-index = 0; }
+                }
+                ActionButton {
+                    label: "One Per Page";
+                    active: root.split-mode-index == 1;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.split-mode-index = 1; }
+                }
+                ActionButton {
+                    label: "Ranges";
+                    active: root.split-mode-index == 2;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.split-mode-index = 2; }
+                }
+            }
+            if root.split-mode-index == 0: LineEdit {
+                text <=> root.split-every-n;
+                placeholder-text: "Pages per file (e.g. 2)";
+            }
+            if root.split-mode-index == 2: LineEdit {
+                text <=> root.split-ranges;
+                placeholder-text: "Ranges (e.g. 1-2, 3-5)";
+            }
+            LineEdit {
+                text <=> root.split-prefix;
+                placeholder-text: "Output file prefix";
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    text <=> root.split-output-dir;
+                    placeholder-text: "Output folder";
+                    horizontal-stretch: 1;
+                }
+                ActionButton {
+                    label: "Choose Folder";
+                    icon: @image-url("../icons/folder-open.svg");
+                    has-icon: true;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.pick-dir(); }
+                }
+            }
+            if root.split-error != "": Text {
+                text: root.split-error;
+                font-size: 12px;
+                color: Theme.dark-mode ? #f87171 : #b91c1c;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                ActionButton {
+                    label: "Cancel";
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.cancel(); }
+                }
+                ActionButton {
+                    label: "Split PDF";
+                    icon: @image-url("../icons/scissors.svg");
+                    has-icon: true;
+                    primary: true;
+                    dark-mode: Theme.dark-mode;
+                    clicked => { root.run-split(); }
+                }
+            }
+        }
+    }
+}

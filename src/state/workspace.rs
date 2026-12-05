@@ -327,4 +327,38 @@ mod tests {
         assert!(ws.undo());
         assert_eq!(ws.pages.len(), 2);
     }
+
+    #[test]
+    fn workspace_reorder_rotate_delete_and_redactions() {
+        let mut ws = Workspace::new();
+        let p0 = sample_page(&mut ws, 0);
+        let p1 = sample_page(&mut ws, 1);
+        let p0_id = p0.id;
+        let p1_id = p1.id;
+        ws.add_pages(vec![p0, p1], None);
+
+        ws.reorder_page(0, 1);
+        assert_eq!(ws.pages[0].id, p1_id);
+        assert_eq!(ws.pages[1].id, p0_id);
+
+        ws.rotate_page(p0_id, 90);
+        assert_eq!(ws.pages[1].rotation_delta, 90);
+
+        ws.toggle_select(p1_id);
+        assert!(ws.selected_ids.contains(&p1_id));
+        ws.rotate_selected(180);
+        assert_eq!(ws.pages[0].rotation_delta, 180);
+
+        ws.add_redaction(p0_id, 0.1, 0.2, 0.3, 0.1);
+        ws.add_redaction(p0_id, 0.4, 0.5, 0.2, 0.1);
+        assert_eq!(ws.pages[1].redactions.len(), 2);
+        ws.undo_redaction(p0_id);
+        assert_eq!(ws.pages[1].redactions.len(), 1);
+        ws.clear_redactions(p0_id);
+        assert!(ws.pages[1].redactions.is_empty());
+
+        ws.delete_selected();
+        assert_eq!(ws.pages.len(), 1);
+        assert_eq!(ws.pages[0].id, p0_id);
+    }
 }
