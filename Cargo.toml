@@ -23,10 +23,10 @@ slint-build = "1"
 [dependencies]
 slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030"] }
 arboard = { version = "3", default-features = false }
-rfd = "0.15"
-lopdf = "0.47"
+rfd = "0.18"
+lopdf = "0.48"
 image = { version = "0.25", default-features = false, features = ["png"] }
-base64 = "0.22"
+base64 = "0.23"
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
