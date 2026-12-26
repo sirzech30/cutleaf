@@ -29,7 +29,7 @@ jobs:
           cp target/release/cutleaf README.md dist/cutleaf-${{ github.ref_name }}-linux-x86_64/
           tar -C dist -czf dist/cutleaf-${{ github.ref_name }}-linux-x86_64.tar.gz cutleaf-${{ github.ref_name }}-linux-x86_64
 
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-archive
           path: dist/cutleaf-*-linux-x86_64.tar.gz
@@ -90,7 +90,7 @@ jobs:
             "/DOutputBaseFilename=cutleaf-$tag-windows-x86_64-setup" `
             "packaging\windows\cutleaf.iss"
 
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-artifacts
           path: |
